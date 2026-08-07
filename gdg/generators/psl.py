@@ -8,7 +8,15 @@ import numpy as np
 __all__ = ["PSLGroupGenerator"]
 
 
-def is_prime(n):
+def is_prime(n: int) -> bool:
+    """Test primality by trial division over 6k +/- 1 candidates.
+
+    Args:
+        n: The integer to test.
+
+    Returns:
+        ``True`` if ``n`` is prime.
+    """
     if n <= 1:
         return False
     if n <= 3:
@@ -23,7 +31,16 @@ def is_prime(n):
     return True
 
 
-def get_prime_power(q):
+def get_prime_power(q: int) -> tuple[int, int] | None:
+    """Factor ``q`` as a prime power.
+
+    Args:
+        q: The field size to factor.
+
+    Returns:
+        ``(p, n)`` with ``q == p ** n`` and ``p`` prime, or ``None`` if ``q`` is
+        not a prime power.
+    """
     if q <= 1:
         return None
     if is_prime(q):

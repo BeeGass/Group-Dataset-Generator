@@ -2,6 +2,7 @@
 name = "Group-Dataset-Generator"
 version = "0.1.0"
 description = "A script to generate permutation composition datasets."
+requires-python = ">=3.11"
 dependencies = [
     "sympy",
     "datasets",
@@ -46,6 +47,16 @@ files = ["gdg/bench"]
 [[tool.mypy.overrides]]
 module = ["datasets.*", "huggingface_hub.*"]
 ignore_missing_imports = true
+
+# gdg/bench imports the legacy generator modules, and mypy follows imports by
+# default, so their ~67 pre-existing errors would be reported against a `files`
+# list that deliberately excludes them. "silent" keeps full type inference (no
+# Any leaks into gdg/bench) while leaving those modules out of mypy's scope.
+# They are not unchecked: `ty check gdg/bench gdg/generators` covers them.
+# This is scoping, not suppression - do not use ignore_errors here.
+[[tool.mypy.overrides]]
+module = ["gdg.generators.*"]
+follow_imports = "silent"
 
 [tool.pytest.ini_options]
 addopts = "-v"
