@@ -542,10 +542,15 @@ class BaseGroupGenerator(ABC):
 
 - [ ] **Step 5: Run tests to verify they pass**
 
-Run: `.venv/bin/python -m pytest tests/bench/test_errors.py -v`
+Run: `.venv/bin/python -m pytest tests/bench/test_errors.py tests/bench/test_compose.py -v`
 Expected: PASS
 
-Note: `tests/generators/*` and the old top-level tests will now fail to import, because `generate_dataset` is gone. That is expected and is fixed in Tasks 13 and 14. Do not repair them here.
+Then confirm the rewritten `base_generator.py` is strict-clean. Before this task it carried 26 `mypy --strict` errors, and because `gdg/__init__.py` imports it, those surfaced whenever `gdg/bench` was checked:
+
+Run: `.venv/bin/python -m mypy`
+Expected: `Success: no issues found`. If errors remain in `gdg/base_generator.py`, fix the annotations there — do not add a `follow_imports` or `ignore_errors` escape hatch, since this file is now new code and is expected to meet the standard.
+
+Note: `tests/generators/*` and the old top-level tests will now fail to import, because `generate_dataset` is gone. That is expected and is repaired in Task 16. Do not fix them here.
 
 - [ ] **Step 6: Commit**
 
