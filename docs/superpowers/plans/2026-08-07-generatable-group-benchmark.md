@@ -968,7 +968,11 @@ class GroupSpec:
 
     name: str
     family: str
-    params: Mapping[str, int] = field(default_factory=dict)
+    # hash=False keeps params out of __hash__ while leaving it in __eq__.
+    # Without it the frozen dataclass auto-generates a __hash__ that hashes a
+    # dict, so hash(spec) and set(specs) both raise TypeError - surprising for
+    # something that reads as an immutable value type.
+    params: Mapping[str, int] = field(default_factory=dict, hash=False)
     solvable: bool = True
 
     @property
@@ -1454,6 +1458,17 @@ Run: `lease run --cpus 8 --mem 32G --time 2h -- .venv/bin/python scripts/build_g
 Expected: 94 lines of output, then `wrote 94 entries`. Confirm `s5` shows `order=120 degree=5` and `m11` shows `order=7920 degree=11`.
 
 If any group fails to construct, stop and report which — that is a real defect in enumeration, not something to work around.
+
+**Then un-ignore the generated table.** `.gitignore` line 46 is a blanket `*.json`, which matches `gdg/bench/group_table.json`. Left alone, `git add` skips it silently, the commit looks correct, and every fresh clone fails at import with the `_table()` hard error. Add a negation alongside the ones already there:
+
+```gitignore
+!gdg/bench/group_table.json
+```
+
+Verify before committing:
+
+Run: `git check-ignore -v gdg/bench/group_table.json || echo "not ignored - good"`
+Expected: `not ignored - good`.
 
 - [ ] **Step 7: Run tests**
 
