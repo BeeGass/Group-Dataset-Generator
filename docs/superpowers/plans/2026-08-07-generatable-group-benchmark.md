@@ -77,12 +77,11 @@ Spec: `docs/superpowers/specs/2026-08-07-generatable-group-benchmark-design.md`
 
 - [ ] **Step 1: Add tooling config to `pyproject.toml`**
 
-Append these sections (keep the existing `[project]`, `[build-system]`, `[dependency-groups]` as they are):
+Append these sections (keep the existing `[project]`, `[build-system]`, `[dependency-groups]` as they are).
+
+Do **not** add `[project.scripts]` or name `gdg/cli.py` anywhere here — neither exists yet, and Task 12 adds both. A console-script entry pointing at a missing module installs a `gdg` command that crashes on invocation, and a `files` entry naming a missing path makes a bare `mypy` fail outright.
 
 ```toml
-[project.scripts]
-gdg = "gdg.cli:main"
-
 [tool.ruff]
 line-length = 100
 target-version = "py311"
@@ -93,7 +92,7 @@ select = ["E", "W", "F", "I", "N", "UP", "B", "A", "C4", "RET", "SIM"]
 [tool.mypy]
 python_version = "3.11"
 strict = true
-files = ["gdg/bench", "gdg/cli.py"]
+files = ["gdg/bench"]
 
 [[tool.mypy.overrides]]
 module = ["datasets.*", "huggingface_hub.*"]
@@ -1179,7 +1178,21 @@ if __name__ == "__main__":
     main()
 ```
 
-- [ ] **Step 5: Generate the table**
+- [ ] **Step 5: Add mypy overrides for the legacy generator modules**
+
+`gdg/bench/groups.py` imports `gdg.generators.*`, so `mypy --strict` now follows into ten unannotated legacy modules. Their enumeration logic must not change (see Global Constraints), so exclude them from strict checking rather than rewriting them. Add to `pyproject.toml`:
+
+```toml
+[[tool.mypy.overrides]]
+module = ["gdg.generators.*"]
+ignore_errors = true
+```
+
+Also add `requires-python = ">=3.11"` to the `[project]` table. It is currently absent, so `uv` infers the floor from whatever venv exists (3.14 on this machine) while ruff and mypy are both configured for `py311`.
+
+Verify: `.venv/bin/python -m mypy gdg/bench` exits clean.
+
+- [ ] **Step 6: Generate the table**
 
 This constructs all 94 groups including `psl3_5` (372 000 elements) and `m12` (95 040), so it needs real memory and time. Run it under the scheduler:
 
@@ -1188,7 +1201,7 @@ Expected: 94 lines of output, then `wrote 94 entries`. Confirm `s5` shows `order
 
 If any group fails to construct, stop and report which — that is a real defect in enumeration, not something to work around.
 
-- [ ] **Step 6: Run tests**
+- [ ] **Step 7: Run tests**
 
 Run: `.venv/bin/python -m pytest tests/bench/test_groups.py tests/bench/test_registry.py -v -m "not slow"`
 Expected: PASS
@@ -1196,10 +1209,10 @@ Expected: PASS
 Then the full sweep: `lease run --cpus 8 --mem 32G --time 2h -- .venv/bin/python -m pytest tests/bench/test_groups.py -v -m slow`
 Expected: PASS
 
-- [ ] **Step 7: Commit**
+- [ ] **Step 8: Commit**
 
 ```bash
-git add gdg/bench/groups.py gdg/bench/group_table.json scripts/build_group_table.py tests/bench/test_groups.py
+git add gdg/bench/groups.py gdg/bench/group_table.json pyproject.toml scripts/build_group_table.py tests/bench/test_groups.py
 git commit -m "feat(bench): add element construction and the generated group table
 
 Order and degree are derived by constructing each group rather than
@@ -3094,7 +3107,18 @@ if __name__ == "__main__":
     raise SystemExit(main())
 ```
 
-- [ ] **Step 4: Update `gdg/__init__.py`**
+- [ ] **Step 4: Update `gdg/__init__.py` and register the console script**
+
+Now that `gdg/cli.py` exists, add its entry point and bring it under mypy. In `pyproject.toml`, add:
+
+```toml
+[project.scripts]
+gdg = "gdg.cli:main"
+```
+
+and extend the existing mypy `files` list to `files = ["gdg/bench", "gdg/cli.py"]`.
+
+Then update `gdg/__init__.py`:
 
 ```python
 """Group Dataset Generator: permutation-group composition datasets and benchmark."""
@@ -4268,6 +4292,16 @@ Expected: PASS. Confirm `test_published_targets_match_our_convention` reports 30
 
 Run: `.venv/bin/python -m mypy gdg/bench gdg/cli.py && .venv/bin/python -m ruff check gdg tests scripts && .venv/bin/python -m ruff format --check gdg tests scripts`
 Expected: clean.
+
+Also confirm a bare `mypy` works now that every path in `files` exists:
+
+Run: `.venv/bin/python -m mypy`
+Expected: clean.
+
+And run the doctests, which the default `addopts` does not collect:
+
+Run: `.venv/bin/python -m pytest --doctest-modules gdg/bench -q`
+Expected: PASS. `gdg/bench/compose.py` carries the worked example as a doctest; this is the only run that exercises it.
 
 - [ ] **Step 4: End-to-end smoke test**
 
