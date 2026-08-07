@@ -43,6 +43,8 @@ Spec: `docs/superpowers/specs/2026-08-07-generatable-group-benchmark-design.md`
 | `gdg/bench/__init__.py` | Package marker, exports `TASK_SCHEMA` |
 | `gdg/bench/compose.py` | `identity`, `compose_sequence` — the only composition implementation |
 | `gdg/bench/errors.py` | `GdgError` hierarchy |
+| `gdg/bench/protocols.py` | `GroupGenerator` Protocol |
+| `gdg/bench/table.py` | `build_index`, `find_index`, `compose_indices` |
 | `gdg/bench/registry.py` | `GroupSpec`, `Cohort`, `REGISTRY`, `get`, `select`, `cohorts`, `resolve` |
 | `gdg/bench/group_table.json` | Generated: exact order/degree per group |
 | `gdg/bench/groups.py` | `build_elements`, `element_index_map`, `table_sha256` |
@@ -60,9 +62,9 @@ Spec: `docs/superpowers/specs/2026-08-07-generatable-group-benchmark-design.md`
 | `scripts/hf_handover/` | Prepared, unexecuted HF repo changes |
 | `tests/bench/*` | Tests for the above |
 
-**Modify:** `gdg/base_generator.py`, `gdg/__init__.py`, `gdg/generators/*.py`, `pyproject.toml`, `README.md`, `docs/HF_README.md`, `tests/test_base_individual.py`, `tests/test_data_correctness.py`
+**Modify:** `gdg/__init__.py`, `gdg/generators/*.py`, `pyproject.toml`, `README.md`, `docs/HF_README.md`, `tests/test_base_individual.py`, `tests/test_data_correctness.py`
 
-**Delete:** `gdg/generate_all.py`
+**Delete:** `gdg/generate_all.py`, `gdg/base_generator.py`
 
 ---
 
@@ -292,28 +294,32 @@ measured to pass under both conventions and so cannot catch the bug."
 
 ---
 
-### Task 2: Exception hierarchy and the group-closure hard failure
+### Task 2: Exceptions, generator Protocol, and element-table operations
 
 **Files:**
-- Create: `gdg/bench/errors.py`
-- Modify: `gdg/base_generator.py`
-- Test: `tests/bench/test_errors.py`
+- Create: `gdg/bench/errors.py`, `gdg/bench/protocols.py`, `gdg/bench/table.py`
+- Delete: `gdg/base_generator.py`
+- Modify: `gdg/__init__.py`, all ten files in `gdg/generators/`, the affected files in `tests/generators/`
+- Test: `tests/bench/test_errors.py`, `tests/bench/test_table.py`
 
 **Interfaces:**
-- Consumes: nothing
-- Produces: `GdgError`, `UnknownGroupError(name, suggestions)`, `GroupNotClosedError(group, perm, left_index, right_index)`, `TaskFileError`, `RendererError` — all from `gdg.bench.errors`
+- Consumes: `compose_sequence` (Task 1)
+- Produces: `GdgError`, `UnknownGroupError(name, suggestions)`, `GroupNotClosedError(group, perm, left_index, right_index)`, `TaskFileError`, `RendererError` from `gdg.bench.errors`; `GroupGenerator` Protocol from `gdg.bench.protocols`; `build_index(elements) -> dict[tuple[int, ...], int]`, `find_index(index, perm, group) -> int`, `compose_indices(elements, index, left, right, group) -> int` from `gdg.bench.table`; every generator class now takes its parameters in `__init__` and exposes a nullary `generate_group()`
 
-**Context:** `BaseGroupGenerator._find_permutation_index` currently falls back to a linear scan when the dict lookup misses. That fallback was measured to be unreachable: `tuple(perm) in dict` and `np.array_equal` agree on every input tested, including int64/int32/float dtype variation, absent elements, and mismatched lengths. A miss means the element set is not closed under composition, which is a correctness bug that must be loud.
+**Why a Protocol and not an ABC.** An ABC forces one `generate_group` signature on ten families that genuinely take different parameters (`n`, `k`, `p`+`k`, `dim`+`p`+`n`). Declaring it `**params: int` makes every concrete override a Liskov violation — confirmed independently by both `mypy --strict` and `ty` on all ten families — and the only ways out are an `Any` signature or blanket suppression. A structural `Protocol` removes the problem instead of hiding it: each generator declares a strongly typed constructor, no inheritance is needed, and both checkers pass with zero `Any`. This shape was verified against both checkers before being written down.
 
-- [ ] **Step 1: Write the failing test**
+**Why the table operations are free functions.** `find_index` and `compose_indices` operate on an element table, not on a generator. Hanging them off the generator class was what made the ABC carry implementation at all. As functions in `gdg/bench/table.py` they are independently testable and the Protocol stays a pure interface.
+
+**Context on the removed fallback.** `BaseGroupGenerator._find_permutation_index` fell back to a linear scan when the dict lookup missed. That fallback was measured to be unreachable: `tuple(perm) in dict` and `np.array_equal` agree on every input tested, including int64/int32/float dtype variation, absent elements, and mismatched lengths. A miss means the element set is not closed under composition, which is a correctness bug that must be loud.
+
+- [ ] **Step 1: Write the failing tests**
 
 Create `tests/bench/test_errors.py`:
 
 ```python
-"""Tests for the exception hierarchy and group-closure enforcement."""
+"""Tests for the exception hierarchy."""
 
 import numpy as np
-import pytest
 
 from gdg.bench.errors import (
     GdgError,
@@ -324,49 +330,130 @@ from gdg.bench.errors import (
 )
 
 
-def test_all_errors_share_a_base():
+def test_all_errors_share_a_base() -> None:
     for cls in (UnknownGroupError, GroupNotClosedError, TaskFileError, RendererError):
         assert issubclass(cls, GdgError)
 
 
-def test_unknown_group_lists_suggestions():
+def test_unknown_group_lists_suggestions() -> None:
     err = UnknownGroupError("s55", suggestions=["s5", "s6"])
     assert "s55" in str(err)
     assert "s5" in str(err)
 
 
-def test_group_not_closed_names_the_offending_indices():
+def test_unknown_group_without_suggestions_is_still_readable() -> None:
+    assert "s55" in str(UnknownGroupError("s55"))
+
+
+def test_group_not_closed_names_the_offending_indices() -> None:
     err = GroupNotClosedError(
         group="fake", perm=np.array([9, 9, 9]), left_index=3, right_index=7
     )
     text = str(err)
     assert "fake" in text
-    assert "3" in text and "7" in text
+    assert "element 3" in text
+    assert "element 7" in text
+    assert "[9, 9, 9]" in text
 
 
-def test_find_permutation_index_raises_when_group_is_not_closed():
-    """A non-closed element set must fail loudly, not scan and then raise."""
-    from gdg.base_generator import BaseGroupGenerator
-
-    class NotClosed(BaseGroupGenerator):
-        def get_group_name(self) -> str:
-            return "fake"
-
-        def generate_group(self) -> list[np.ndarray]:
-            # Missing the products, so this set is not closed.
-            return [np.array([0, 1, 2]), np.array([1, 2, 0])]
-
-    gen = NotClosed()
-    gen.load_elements()
-    assert gen.find_permutation_index(np.array([1, 2, 0])) == 1
-    with pytest.raises(GroupNotClosedError):
-        gen.find_permutation_index(np.array([2, 0, 1]))
+def test_group_not_closed_without_indices_does_not_claim_a_composition() -> None:
+    """A direct lookup miss composed nothing; the message must not imply it did."""
+    text = str(GroupNotClosedError(group="fake", perm=np.array([9, 9, 9])))
+    assert "None" not in text
+    assert "composing" not in text
+    assert "fake" in text
+    assert "[9, 9, 9]" in text
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+Create `tests/bench/test_table.py`:
 
-Run: `.venv/bin/python -m pytest tests/bench/test_errors.py -v`
-Expected: FAIL with `ModuleNotFoundError: No module named 'gdg.bench.errors'`
+```python
+"""Tests for element-table operations."""
+
+import numpy as np
+import pytest
+
+from gdg.bench.errors import GroupNotClosedError
+from gdg.bench.table import build_index, compose_indices, find_index
+
+# S3 in one-line notation. Closed under composition.
+S3 = [
+    np.array([0, 1, 2]),
+    np.array([0, 2, 1]),
+    np.array([1, 0, 2]),
+    np.array([1, 2, 0]),
+    np.array([2, 0, 1]),
+    np.array([2, 1, 0]),
+]
+
+# Missing the products, so this set is NOT closed.
+NOT_CLOSED = [np.array([0, 1, 2]), np.array([1, 2, 0])]
+
+
+def test_build_index_round_trips() -> None:
+    index = build_index(S3)
+    for i, perm in enumerate(S3):
+        assert index[tuple(int(x) for x in perm)] == i
+
+
+def test_find_index_locates_every_element() -> None:
+    index = build_index(S3)
+    for i, perm in enumerate(S3):
+        assert find_index(index, perm, "s3") == i
+
+
+def test_find_index_raises_when_absent() -> None:
+    index = build_index(S3)
+    with pytest.raises(GroupNotClosedError) as exc:
+        find_index(index, np.array([9, 9, 9]), "s3")
+    assert exc.value.left_index is None
+    assert exc.value.right_index is None
+
+
+def test_compose_indices_matches_the_convention() -> None:
+    """compose_indices(left, right) must equal elements[left] . elements[right]."""
+    index = build_index(S3)
+    for left in range(len(S3)):
+        for right in range(len(S3)):
+            got = compose_indices(S3, index, left, right, "s3")
+            expected = S3[left][S3[right]]
+            assert np.array_equal(S3[got], expected), (left, right)
+
+
+def test_compose_indices_identity_is_neutral() -> None:
+    index = build_index(S3)
+    for i in range(len(S3)):
+        assert compose_indices(S3, index, 0, i, "s3") == i
+        assert compose_indices(S3, index, i, 0, "s3") == i
+
+
+def test_compose_indices_is_not_commutative_for_s3() -> None:
+    index = build_index(S3)
+    assert compose_indices(S3, index, 3, 2, "s3") != compose_indices(S3, index, 2, 3, "s3")
+
+
+def test_compose_indices_reports_both_operands_when_not_closed() -> None:
+    index = build_index(NOT_CLOSED)
+    with pytest.raises(GroupNotClosedError) as exc:
+        compose_indices(NOT_CLOSED, index, 1, 1, "fake")
+    assert exc.value.left_index == 1
+    assert exc.value.right_index == 1
+    assert exc.value.group == "fake"
+    assert "element 1" in str(exc.value)
+
+
+@pytest.mark.parametrize("left,right", [(-1, 0), (0, -1), (99, 0), (0, 99)])
+def test_compose_indices_rejects_out_of_range(left: int, right: int) -> None:
+    """Negative indices must not silently wrap around into a wrong answer."""
+    index = build_index(S3)
+    with pytest.raises(IndexError):
+        compose_indices(S3, index, left, right, "s3")
+```
+
+- [ ] **Step 2: Run tests to verify they fail**
+
+Run: `.venv/bin/python -m pytest tests/bench/test_errors.py tests/bench/test_table.py -v`
+Expected: FAIL with `ModuleNotFoundError` for `gdg.bench.errors` and `gdg.bench.table`.
 
 - [ ] **Step 3: Write `gdg/bench/errors.py`**
 
@@ -407,10 +494,11 @@ class UnknownGroupError(GdgError):
 
 
 class GroupNotClosedError(GdgError):
-    """Raised when a composition escapes the enumerated element set.
+    """Raised when a permutation is absent from the enumerated element set.
 
     This signals a real defect in element enumeration, not a lookup miss to be
-    worked around.
+    worked around. When the permutation arose from composing two known elements,
+    both operand indices are recorded so the failure can be reproduced.
     """
 
     def __init__(
@@ -424,11 +512,18 @@ class GroupNotClosedError(GdgError):
         self.perm = perm
         self.left_index = left_index
         self.right_index = right_index
-        message = (
-            f"group {group!r} is not closed: composing element {left_index} with "
-            f"element {right_index} produced {perm.tolist()}, which is not in the "
-            f"enumerated element set"
-        )
+        listed = [int(x) for x in perm]
+        if left_index is None or right_index is None:
+            message = (
+                f"group {group!r} is not closed: permutation {listed} is not in the "
+                f"enumerated element set"
+            )
+        else:
+            message = (
+                f"group {group!r} is not closed: composing element {left_index} with "
+                f"element {right_index} produced {listed}, which is not in the "
+                f"enumerated element set"
+            )
         super().__init__(message)
 
 
@@ -440,134 +535,280 @@ class RendererError(GdgError):
     """Raised for an unknown renderer or a renderer contract violation."""
 ```
 
-- [ ] **Step 4: Rewrite `gdg/base_generator.py`**
-
-Replace the entire file with this element-enumeration ABC. Everything removed here is replaced by `gdg/bench/`.
+- [ ] **Step 4: Write `gdg/bench/protocols.py`**
 
 ```python
-"""Abstract base class for permutation group element enumeration.
+"""Structural interfaces for the benchmark core.
 
-Subclasses in :mod:`gdg.generators` are responsible only for enumerating the
-elements of a group. Sampling, composition, and serialization all live in
-:mod:`gdg.bench`.
+A Protocol rather than an ABC: the ten group families take genuinely different
+constructor parameters, so any single inherited `generate_group` signature makes
+every concrete override a Liskov violation. Structural typing lets each family
+declare a strongly typed constructor with no inheritance and no `Any`.
 """
 
-from abc import ABC, abstractmethod
+from typing import Protocol, runtime_checkable
 
 import numpy as np
 
-from gdg.bench.compose import compose_sequence
-from gdg.bench.errors import GroupNotClosedError
-
-__all__ = ["BaseGroupGenerator"]
+__all__ = ["GroupGenerator"]
 
 
-class BaseGroupGenerator(ABC):
-    """Enumerates the elements of a permutation group."""
+@runtime_checkable
+class GroupGenerator(Protocol):
+    """Enumerates the elements of one permutation group.
 
-    def __init__(self) -> None:
-        self._elements: list[np.ndarray] | None = None
-        self._index: dict[tuple[int, ...], int] | None = None
+    Implementations take their family-specific parameters in ``__init__`` and
+    expose a nullary :meth:`generate_group`.
+    """
 
-    @abstractmethod
     def get_group_name(self) -> str:
         """Return the family name, e.g. ``"symmetric"``."""
+        ...
 
-    @abstractmethod
-    def generate_group(self, **params: int) -> list[np.ndarray]:
+    def generate_group(self) -> list[np.ndarray]:
         """Enumerate the group's elements in one-line notation.
 
         The ordering is part of the public contract: index ``i`` must denote the
         same permutation across runs and package versions, because published
         targets are indices into this list.
         """
-
-    def load_elements(self, **params: int) -> list[np.ndarray]:
-        """Enumerate elements and build the reverse lookup.
-
-        Args:
-            **params: Family-specific parameters, e.g. ``n=5``.
-
-        Returns:
-            The enumerated elements.
-        """
-        self._elements = self.generate_group(**params)
-        self._index = {tuple(int(x) for x in p): i for i, p in enumerate(self._elements)}
-        return self._elements
-
-    def find_permutation_index(self, perm: np.ndarray) -> int:
-        """Look up a permutation's index in the enumerated element set.
-
-        Args:
-            perm: A permutation in one-line notation.
-
-        Returns:
-            The element's index.
-
-        Raises:
-            GroupNotClosedError: If the permutation is not in the element set.
-            RuntimeError: If called before :meth:`load_elements`.
-        """
-        if self._index is None:
-            raise RuntimeError("load_elements() must be called before lookup")
-        key = tuple(int(x) for x in perm)
-        try:
-            return self._index[key]
-        except KeyError:
-            raise GroupNotClosedError(self.get_group_name(), perm) from None
-
-    def compose_indices(self, left: int, right: int) -> int:
-        """Compose two elements by index and return the resulting index.
-
-        Args:
-            left: Index of the first element in the sequence.
-            right: Index of the second element in the sequence.
-
-        Returns:
-            Index of ``elements[left] . elements[right]``.
-
-        Raises:
-            GroupNotClosedError: If the product is outside the element set.
-            RuntimeError: If called before :meth:`load_elements`.
-        """
-        if self._elements is None:
-            raise RuntimeError("load_elements() must be called before composition")
-        degree = len(self._elements[0])
-        product = compose_sequence([self._elements[left], self._elements[right]], degree)
-        try:
-            return self.find_permutation_index(product)
-        except GroupNotClosedError:
-            raise GroupNotClosedError(
-                self.get_group_name(), product, left_index=left, right_index=right
-            ) from None
+        ...
 ```
 
-- [ ] **Step 5: Run tests to verify they pass**
+- [ ] **Step 5: Write `gdg/bench/table.py`**
 
-Run: `.venv/bin/python -m pytest tests/bench/test_errors.py tests/bench/test_compose.py -v`
-Expected: PASS
+```python
+"""Operations on a group's element table.
 
-Then confirm the rewritten `base_generator.py` is strict-clean. Before this task it carried 26 `mypy --strict` errors, and because `gdg/__init__.py` imports it, those surfaced whenever `gdg/bench` was checked:
+These are functions, not methods: they act on an element list and its reverse
+index, and have nothing to do with how those elements were produced.
+"""
 
-Run: `.venv/bin/python -m mypy`
-Expected: `Success: no issues found`. If errors remain in `gdg/base_generator.py`, fix the annotations there — do not add a `follow_imports` or `ignore_errors` escape hatch, since this file is now new code and is expected to meet the standard.
+from collections.abc import Mapping, Sequence
 
-Note: `tests/generators/*` and the old top-level tests will now fail to import, because `generate_dataset` is gone. That is expected and is repaired in Task 16. Do not fix them here.
+import numpy as np
 
-- [ ] **Step 6: Commit**
+from gdg.bench.compose import compose_sequence
+from gdg.bench.errors import GroupNotClosedError
+
+__all__ = ["build_index", "compose_indices", "find_index"]
+
+
+def build_index(elements: Sequence[np.ndarray]) -> dict[tuple[int, ...], int]:
+    """Build the reverse lookup from permutation to index.
+
+    Args:
+        elements: Group elements in canonical order.
+
+    Returns:
+        A mapping from one-line-notation tuple to index.
+    """
+    return {tuple(int(x) for x in perm): i for i, perm in enumerate(elements)}
+
+
+def find_index(
+    index: Mapping[tuple[int, ...], int], perm: np.ndarray, group: str
+) -> int:
+    """Look up a permutation's index in the element table.
+
+    Args:
+        index: Reverse lookup from :func:`build_index`.
+        perm: A permutation in one-line notation.
+        group: Group name, used only for the error message.
+
+    Returns:
+        The element's index.
+
+    Raises:
+        GroupNotClosedError: If the permutation is not in the element set.
+    """
+    key = tuple(int(x) for x in perm)
+    try:
+        return index[key]
+    except KeyError:
+        raise GroupNotClosedError(group, perm) from None
+
+
+def compose_indices(
+    elements: Sequence[np.ndarray],
+    index: Mapping[tuple[int, ...], int],
+    left: int,
+    right: int,
+    group: str,
+) -> int:
+    """Compose two elements by index and return the resulting index.
+
+    Args:
+        elements: Group elements in canonical order.
+        index: Reverse lookup from :func:`build_index`.
+        left: Index of the first element in the sequence.
+        right: Index of the second element in the sequence.
+        group: Group name, used only for the error message.
+
+    Returns:
+        Index of ``elements[left] . elements[right]``, composed so that the
+        right operand acts on the point first.
+
+    Raises:
+        IndexError: If either index is outside ``range(len(elements))``.
+            Checked explicitly because Python's negative indexing would
+            otherwise wrap a bad index into a plausible wrong answer.
+        GroupNotClosedError: If the product is outside the element set.
+    """
+    size = len(elements)
+    for label, value in (("left", left), ("right", right)):
+        if not 0 <= value < size:
+            raise IndexError(
+                f"{label} index {value} out of range for group {group!r} "
+                f"with {size} elements"
+            )
+    degree = len(elements[0])
+    product = compose_sequence([elements[left], elements[right]], degree)
+    key = tuple(int(x) for x in product)
+    try:
+        return index[key]
+    except KeyError:
+        raise GroupNotClosedError(
+            group, product, left_index=left, right_index=right
+        ) from None
+```
+
+- [ ] **Step 6: Convert the ten generators to the Protocol**
+
+For each file in `gdg/generators/`, apply exactly these mechanical changes. **Do not alter any enumeration logic** — the sequence and ordering of permutations produced must be byte-identical, because published dataset targets are indices into these lists.
+
+1. Delete `from ..base_generator import BaseGroupGenerator` (and any `from gdg.base_generator import ...`).
+2. Change `class Foo(BaseGroupGenerator):` to `class Foo:`.
+3. Move the parameters from `generate_group` into a new `__init__`, storing them on `self`, and make `generate_group` nullary. Keep any validation (e.g. `if n < 1: raise ValueError(...)`) — move it into `__init__`.
+4. Delete `get_valid_parameters`. The registry supersedes it, and it was measured to diverge from what was published.
+5. Delete `main()` and any `if __name__ == "__main__":` block. They call the removed `generate_dataset`.
+6. Replace `from typing import List, Dict` with builtin generics: `list[np.ndarray]`, `dict[str, int]`.
+7. Add `__all__` and Google-style docstrings.
+
+Parameter mapping per family — use exactly these names, they must match what `gdg/bench/groups.py` passes in Task 4:
+
+| File | Class | `__init__` parameters |
+|---|---|---|
+| `symmetric.py` | `SymmetricGroupGenerator` | `n: int` |
+| `alternating.py` | `AlternatingGroupGenerator` | `n: int` |
+| `cyclic.py` | `CyclicGroupGenerator` | `n: int` |
+| `dihedral.py` | `DihedralGroupGenerator` | `n: int` |
+| `klein.py` | `KleinFourGroupGenerator` | none |
+| `quaternion.py` | `QuaternionGroupGenerator` | `k: int` |
+| `elementary_abelian.py` | `ElementaryAbelianGroupGenerator` | `p: int, k: int` |
+| `frobenius.py` | `FrobeniusGroupGenerator` | `n: int` |
+| `psl.py` | `PSLGroupGenerator` | `dim: int, p: int, n: int` |
+| `mathieu.py` | `MathieuGroupGenerator` | `n: int` |
+
+Worked example — `gdg/generators/symmetric.py` becomes exactly:
+
+```python
+"""Generator for symmetric groups S_n."""
+
+from itertools import permutations
+
+import numpy as np
+
+__all__ = ["SymmetricGroupGenerator"]
+
+
+class SymmetricGroupGenerator:
+    """Enumerates the symmetric group S_n."""
+
+    def __init__(self, n: int) -> None:
+        """Initialise for degree ``n``.
+
+        Args:
+            n: Number of points the group acts on.
+
+        Raises:
+            ValueError: If ``n`` is not positive.
+        """
+        if n < 1:
+            raise ValueError(f"n must be positive, got {n}")
+        self.n = n
+
+    def get_group_name(self) -> str:
+        """Return the family name."""
+        return "symmetric"
+
+    def generate_group(self) -> list[np.ndarray]:
+        """Enumerate all permutations of ``n`` points.
+
+        Element ordering is `itertools.permutations` order and is part of the
+        public contract: published targets are indices into this list.
+
+        Returns:
+            All ``n!`` permutations in one-line notation.
+        """
+        return [np.asarray(perm, dtype=np.int64) for perm in permutations(range(self.n))]
+```
+
+Note `psl.py` also defines module-level helpers (`is_prime`, `get_prime_power`, `Polynomial`). Leave those exactly as they are; only the generator class changes.
+
+- [ ] **Step 7: Delete the ABC and update the package export**
 
 ```bash
-git add gdg/bench/errors.py gdg/base_generator.py tests/bench/test_errors.py
-git commit -m "fix(bench): replace unreachable lookup fallback with a hard failure
+git rm gdg/base_generator.py
+```
 
-The linear scan in _find_permutation_index could never succeed where the
-dict lookup failed: both were measured to agree on every input including
-dtype variation and length mismatch, so it only ever fell through to
-raise. A miss means the element set is not closed, which is a defect
-worth reporting with the offending indices.
+Rewrite `gdg/__init__.py`:
 
-Reduces BaseGroupGenerator to element enumeration; sampling, composition
-and serialization move to gdg.bench."
+```python
+"""Group Dataset Generator: permutation-group composition datasets and benchmark."""
+
+from gdg.bench.protocols import GroupGenerator
+
+__all__ = ["GroupGenerator"]
+
+__version__ = "0.2.0"
+```
+
+- [ ] **Step 8: Repair generator construction in `tests/generators/`**
+
+Those tests construct generators and call `generate_group`. Update each call site to the new convention: `SymmetricGroupGenerator(n=5).generate_group()` in place of `SymmetricGroupGenerator(seed).generate_group(n=5)` or `SymmetricGroupGenerator().generate_group(n=5)`.
+
+Run `.venv/bin/python -m pytest tests/generators/ -x -q` and fix each failure in turn. Do not change any assertion about the *contents* or *ordering* of the enumerated elements — if such an assertion fails, stop and report it, because that means enumeration changed, which is forbidden.
+
+`tests/generators/test_mathieu.py` additionally uses removed APIs at these lines: 206 and 255 pass `seed=42` to a constructor; 287 calls `_compute_composition`; 291 calls `_find_permutation_index`. Replace the last two with `gdg.bench.compose.compose_sequence` and `gdg.bench.table.find_index` respectively.
+
+- [ ] **Step 9: Verify**
+
+Run: `.venv/bin/python -m pytest tests/bench/ tests/generators/ -q`
+Expected: PASS.
+
+Run: `.venv/bin/python -m mypy`
+Expected: `Success: no issues found`. Do **not** add `follow_imports`, `ignore_errors`, or any other suppression to reach this — the Protocol design exists precisely so suppression is unnecessary. If errors remain, report BLOCKED with the specific messages.
+
+Run: `ty check gdg/bench gdg/generators tests/bench`
+Expected: `All checks passed!`
+
+Run: `.venv/bin/python -m ruff check gdg tests && .venv/bin/python -m ruff format --check gdg tests`
+Expected: clean.
+
+- [ ] **Step 10: Commit**
+
+```bash
+git add -A
+git commit -m "refactor!: replace generator ABC with a typed Protocol
+
+The ABC forced one generate_group signature onto ten families that take
+different parameters. Declaring it **params: int made every concrete
+override a Liskov violation - confirmed by both mypy --strict and ty on
+all ten families - and the only escapes were an Any signature or blanket
+suppression.
+
+A structural Protocol removes the problem: each generator declares a
+strongly typed constructor, nothing inherits, and both checkers pass with
+zero Any. Element-table operations move to gdg/bench/table.py as free
+functions, since they act on an element list rather than on a generator.
+
+Also replaces the unreachable linear-scan fallback in the old
+_find_permutation_index with a hard failure. That scan could never
+succeed where the dict lookup failed: both were measured to agree on
+every input including dtype variation and length mismatch, so it only
+ever fell through to raise. A miss means the element set is not closed,
+which is now reported with both operand indices."
 ```
 
 ---
@@ -938,7 +1179,7 @@ generated table so no exact value is hand-typed. Encodes the correct
 - Test: `tests/bench/test_groups.py`
 
 **Interfaces:**
-- Consumes: `GroupSpec` (Task 3), `BaseGroupGenerator` (Task 2)
+- Consumes: `GroupSpec` (Task 3), `GroupGenerator` Protocol (Task 2)
 - Produces: `build_elements(spec) -> list[np.ndarray]`; `element_index_map(elements) -> dict[tuple[int, ...], int]`; `table_sha256(elements) -> str`
 
 - [ ] **Step 1: Write the failing test**
@@ -1037,12 +1278,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 import numpy as np
 
-from gdg.base_generator import BaseGroupGenerator
 from gdg.bench.errors import UnknownGroupError
+from gdg.bench.protocols import GroupGenerator
 from gdg.bench.registry import GroupSpec
 from gdg.generators.alternating import AlternatingGroupGenerator
 from gdg.generators.cyclic import CyclicGroupGenerator
@@ -1057,7 +1298,9 @@ from gdg.generators.symmetric import SymmetricGroupGenerator
 
 __all__ = ["build_elements", "element_index_map", "table_sha256"]
 
-_GENERATORS: Mapping[str, type[BaseGroupGenerator]] = {
+# Classes are callables returning instances. Typing them as
+# Callable[..., GroupGenerator] avoids type[Protocol], which mypy rejects.
+_GENERATORS: Mapping[str, Callable[..., GroupGenerator]] = {
     "symmetric": SymmetricGroupGenerator,
     "alternating": AlternatingGroupGenerator,
     "cyclic": CyclicGroupGenerator,
@@ -1109,7 +1352,7 @@ def build_elements(spec: GroupSpec) -> list[np.ndarray]:
         generator_cls = _GENERATORS[spec.family]
     except KeyError:
         raise UnknownGroupError(spec.name) from None
-    elements = generator_cls().generate_group(**_generator_params(spec))
+    elements = generator_cls(**_generator_params(spec)).generate_group()
     normalised = [np.asarray(p, dtype=np.int64) for p in elements]
     _CACHE[spec.name] = normalised
     return normalised
@@ -1185,19 +1428,17 @@ if __name__ == "__main__":
     main()
 ```
 
-- [ ] **Step 5: Add mypy overrides for the legacy generator modules**
+- [ ] **Step 5: Confirm the generators type-check without suppression**
 
-`gdg/bench/groups.py` imports `gdg.generators.*`, so `mypy --strict` now follows into ten unannotated legacy modules. Their enumeration logic must not change (see Global Constraints), so exclude them from strict checking rather than rewriting them. Add to `pyproject.toml`:
+`gdg/bench/groups.py` imports `gdg.generators.*`, so both checkers now reach them. Task 2 converted those modules to the `GroupGenerator` Protocol with typed constructors, so they are expected to pass cleanly. Do **not** add an `ignore_errors` override — if errors appear, they are real.
 
-```toml
-[[tool.mypy.overrides]]
-module = ["gdg.generators.*"]
-ignore_errors = true
-```
+Run: `.venv/bin/python -m mypy`
+Expected: `Success: no issues found`.
 
-Also add `requires-python = ">=3.11"` to the `[project]` table. It is currently absent, so `uv` infers the floor from whatever venv exists (3.14 on this machine) while ruff and mypy are both configured for `py311`.
+Run: `ty check gdg/bench gdg/generators`
+Expected: `All checks passed!`
 
-Verify: `.venv/bin/python -m mypy gdg/bench` exits clean.
+Separately, add `requires-python = ">=3.11"` to the `[project]` table. It is currently absent, so `uv` infers the floor from whatever venv exists (3.14 on this machine) while ruff and mypy are both configured for `py311`.
 
 - [ ] **Step 6: Generate the table**
 
@@ -3130,9 +3371,9 @@ Then update `gdg/__init__.py`:
 ```python
 """Group Dataset Generator: permutation-group composition datasets and benchmark."""
 
-from gdg.base_generator import BaseGroupGenerator
+from gdg.bench.protocols import GroupGenerator
 
-__all__ = ["BaseGroupGenerator"]
+__all__ = ["GroupGenerator"]
 
 __version__ = "0.2.0"
 ```
@@ -3741,7 +3982,7 @@ Apply the same 58 to 72 and 36 to 22 corrections wherever the class counts appea
 
 - [ ] **Step 5: Fix `docs/ARCHITECTURE.md`**
 
-Update the Project Structure tree and Key Components sections to match reality: `gdg/bench/` exists, `generate_all.py` does not, and `BaseGroupGenerator` enumerates elements only. Remove the references to `get_elements()`, `compose()` and `test_generate.py`, none of which exist.
+Update the Project Structure tree and Key Components sections to match reality: `gdg/bench/` exists, `generate_all.py` and `base_generator.py` do not, and generators conform to the `GroupGenerator` Protocol structurally rather than by inheritance. Remove the references to `get_elements()`, `compose()` and `test_generate.py`, none of which exist.
 
 - [ ] **Step 6: Document dataset versioning in `README.md`**
 
@@ -3787,82 +4028,44 @@ Adds a test so neither claim can regress."
 
 ---
 
-### Task 16: Retire the legacy pipeline and modernize the generators
+### Task 16: Retire the legacy entry point and repair the legacy tests
 
 **Files:**
 - Delete: `gdg/generate_all.py`
-- Modify: all ten files in `gdg/generators/`
-- Modify: `tests/test_base_individual.py`, `tests/test_data_correctness.py`, `tests/test_hf_streaming.py`, `tests/generators/*`
+- Modify: `tests/test_base_individual.py`, `tests/test_data_correctness.py`
 - Modify: `pyproject.toml`
 
 **Interfaces:**
 - Consumes: everything prior
 - Produces: no new public API
 
-**Context:** `get_valid_parameters()` was measured to diverge from what was published (cyclic offers 13 degrees where 29 exist; it also offers `m22`/`m23`/`m24` and `f42`/`f55`/`f56`, which were never published). The registry supersedes it. Each generator's `main()` calls the removed `generate_dataset`.
+**Context.** This task is smaller than originally planned. Task 2 already converted all ten generators to the `GroupGenerator` Protocol, which removed `get_valid_parameters` and `main()` from each of them and repaired `tests/generators/*`. What remains here is the legacy entry point and the two top-level test files.
+
+`get_valid_parameters()` was measured to diverge from what was published — cyclic offered 13 degrees where 29 exist, and it listed `m22`/`m23`/`m24` and `f42`/`f55`/`f56`, which were never generated. The registry supersedes it.
+
+Two measured facts that narrow the work:
+
+- Deleting `generate_dataset` did **not** break test collection. Every reference sits inside a function body, so the suite still collects cleanly. Do not go looking for import errors.
+- Inside `tests/`, the only file that touched removed API was `tests/generators/test_mathieu.py`, and Task 2 already fixed it. `tests/test_hf_streaming.py` references none of it and needs no change.
 
 - [ ] **Step 1: Delete the legacy entry point**
+
+`gdg/generate_all.py` is the last caller of the removed `generate_dataset`, and its `TC0_GROUPS`/`NC1_GROUPS` sets are superseded by `gdg/bench/registry.py`.
 
 ```bash
 git rm gdg/generate_all.py
 ```
 
-- [ ] **Step 2: Update each generator in `gdg/generators/`**
+Confirm nothing still imports it:
 
-For every one of `alternating.py`, `cyclic.py`, `dihedral.py`, `elementary_abelian.py`, `frobenius.py`, `klein.py`, `mathieu.py`, `psl.py`, `quaternion.py`, `symmetric.py`:
+Run: `grep -rn "generate_all" gdg/ tests/ scripts/ || echo "no references"`
+Expected: `no references`.
 
-1. Delete the `get_valid_parameters` method.
-2. Delete the `main()` function and the `if __name__ == "__main__":` block.
-3. Replace `from typing import List, Dict` usage with builtin generics: `list[np.ndarray]`, `dict[str, int]`.
-4. Add a Google-style docstring to `generate_group` recording that element ordering is part of the public contract.
-5. **Do not change any enumeration logic.** The only permitted edits are annotations, docstrings, imports, and the two deletions above.
-
-Worked example — `gdg/generators/symmetric.py` becomes:
-
-```python
-"""Generator for symmetric groups S_n."""
-
-from itertools import permutations
-
-import numpy as np
-
-from gdg.base_generator import BaseGroupGenerator
-
-__all__ = ["SymmetricGroupGenerator"]
-
-
-class SymmetricGroupGenerator(BaseGroupGenerator):
-    """Enumerates the symmetric group S_n."""
-
-    def get_group_name(self) -> str:
-        """Return the family name."""
-        return "symmetric"
-
-    def generate_group(self, n: int) -> list[np.ndarray]:
-        """Enumerate all permutations of ``n`` points.
-
-        Element ordering is `itertools.permutations` order and is part of the
-        public contract: published targets are indices into this list.
-
-        Args:
-            n: Number of points.
-
-        Returns:
-            All ``n!`` permutations in one-line notation.
-
-        Raises:
-            ValueError: If ``n`` is not positive.
-        """
-        if n < 1:
-            raise ValueError(f"n must be positive, got {n}")
-        return [np.asarray(perm, dtype=np.int64) for perm in permutations(range(n))]
-```
-
-- [ ] **Step 3: Delete the dead, incorrect helper in `tests/test_data_correctness.py`**
+- [ ] **Step 2: Delete the dead, incorrect helper in `tests/test_data_correctness.py`**
 
 Remove `compose_permutations`, `permutation_to_id` and `verify_composition`. `verify_composition` was never called and implemented the reversed convention under a comment claiming the opposite. Do not port it — Task 14 already covers this ground correctly.
 
-- [ ] **Step 4: Fix `tests/test_base_individual.py::test_composition_correctness`**
+- [ ] **Step 3: Fix `tests/test_base_individual.py::test_composition_correctness`**
 
 It currently calls `load_metadata()`, which returns `None` unless a local `./datasets` directory exists. That directory is gitignored and absent, so the test hits `continue` and passes without checking anything. Replace the whole method with:
 
@@ -3913,11 +4116,13 @@ It currently calls `load_metadata()`, which returns `None` unless a local `./dat
 
 Also replace the unseeded `random.sample(...)` at line 306 with `random.Random(0).sample(...)` so that test is reproducible too.
 
-- [ ] **Step 5: Repair remaining imports**
+- [ ] **Step 4: Repair remaining imports**
 
-Run `.venv/bin/python -m pytest tests/ --collect-only -q` and fix every collection error caused by the removals. Expect breakage in `tests/generators/*` where `BaseGroupGenerator(seed=...)` is constructed — the ABC no longer takes a seed — and in `tests/generators/test_mathieu.py`, which calls `_compute_composition` and `_find_permutation_index`. Update those to `compose_sequence(...)` and `find_permutation_index(...)` after calling `load_elements()`.
+Run `.venv/bin/python -m pytest tests/ --collect-only -q` and fix any collection error caused by this task's deletion.
 
-- [ ] **Step 6: Remove the stale packaging exclusion**
+Expect none. Task 2 already converted every generator and repaired `tests/generators/*`, and deleting `generate_all.py` removes a module nothing imports. This step exists to confirm that, not to do work. If a collection error does appear, fix it and note in your report which removal caused it.
+
+- [ ] **Step 5: Remove the stale packaging exclusion**
 
 In `pyproject.toml`, delete this block — those directories have not existed for several commits:
 
@@ -3926,7 +4131,7 @@ In `pyproject.toml`, delete this block — those directories have not existed fo
 exclude = ["a5_data", "s3_data", "s4_data", "s5_data"]
 ```
 
-- [ ] **Step 7: Run the full suite**
+- [ ] **Step 6: Run the full suite**
 
 Run: `lease run --cpus 8 --mem 16G --time 1h -- .venv/bin/python -m pytest tests/ -v -m "not network"`
 Expected: PASS with no collection errors.
@@ -3934,23 +4139,22 @@ Expected: PASS with no collection errors.
 Then: `.venv/bin/python -m mypy gdg/bench gdg/cli.py && .venv/bin/python -m ruff check gdg tests && .venv/bin/python -m ruff format --check gdg tests`
 Expected: clean.
 
-- [ ] **Step 8: Commit**
+- [ ] **Step 7: Commit**
 
 ```bash
 git add -A
-git commit -m "refactor!: retire the legacy pipeline and modernize the generators
+git commit -m "refactor!: retire the legacy generate_all entry point
 
-Deletes generate_all.py and get_valid_parameters, which offered 13 cyclic
-degrees where 29 were published and listed m22/m23/m24 and f42/f55/f56
-that never were. The registry supersedes both.
+Deletes generate_all.py, the last caller of the removed generate_dataset.
+Its TC0_GROUPS/NC1_GROUPS sets are superseded by gdg/bench/registry.py,
+and its get_valid_parameters-adjacent group lists diverged from what was
+actually published.
 
 Makes test_composition_correctness actually execute: it previously
 skipped whenever ./datasets was absent, which is always in a clean
-checkout. Removes the dead verify_composition helper, which implemented
-the reversed convention under a comment claiming otherwise.
-
-Generator enumeration logic is unchanged; only annotations, docstrings
-and imports were touched."
+checkout, so it never verified anything. Removes the dead
+verify_composition helper, which implemented the reversed composition
+convention under a comment claiming otherwise."
 ```
 
 ---
