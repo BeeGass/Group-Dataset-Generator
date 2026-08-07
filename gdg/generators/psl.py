@@ -286,9 +286,16 @@ class PSLGroupGenerator:
     def generate_group(self) -> list[np.ndarray]:
         """Enumerate PSL(dim, q) acting on the points of projective space.
 
-        Element ordering follows the breadth-first expansion of the matrix
-        generators and is part of the public contract: published targets are
-        indices into this list.
+        Element ordering is Python set-iteration order over the elements
+        discovered by breadth-first expansion of the matrix generators -- not
+        BFS discovery order itself -- and is part of the public contract:
+        published targets are indices into this list. Verified on CPython 3.14
+        to reproduce the published ordering exactly.
+
+        Do not replace the set in :meth:`_expand_generators_to_full_group` with
+        an ordered structure, sort the result, or change the insertion sequence
+        "to make the order deterministic". Any of those changes the indices and
+        invalidates every published target.
 
         Returns:
             All group elements in one-line notation.
@@ -404,4 +411,6 @@ class PSLGroupGenerator:
                     group_elements.add(tuple(new_perm))
                     q.append(new_perm)
 
+        # Set-iteration order defines the published element indices. Do not
+        # replace this set with an ordered structure or sort the result.
         return [np.array(p) for p in group_elements]

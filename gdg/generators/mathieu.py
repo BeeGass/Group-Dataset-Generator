@@ -54,9 +54,16 @@ class MathieuGroupGenerator:
         """Enumerate the full permutation group M_n.
 
         Standard generators are taken from the ATLAS of Finite Groups. Element
-        ordering follows the breadth-first expansion of those generators and is
-        part of the public contract: published targets are indices into this
-        list.
+        ordering is Python set-iteration order over the elements discovered by
+        breadth-first expansion of those generators -- not BFS discovery order
+        itself -- and is part of the public contract: published targets are
+        indices into this list. Verified on CPython 3.14 to reproduce the
+        published ordering exactly.
+
+        Do not replace the set in :meth:`_expand_generators_to_full_group` with
+        an ordered structure, sort the result, or change the insertion sequence
+        "to make the order deterministic". Any of those changes the indices and
+        invalidates every published target.
 
         Returns:
             All elements of M_n in one-line notation.
@@ -255,6 +262,8 @@ class MathieuGroupGenerator:
                 if expected_order and element_count >= expected_order:
                     break
 
+        # Set-iteration order defines the published element indices. Do not
+        # replace this set with an ordered structure or sort the result.
         result = [np.array(perm, dtype=np.int32) for perm in group_elements_set]
         if expected_order and len(result) != expected_order:
             print(f"Warning: Generated {len(result)} elements, expected {expected_order}")
