@@ -49,7 +49,11 @@ class GroupSpec:
 
     name: str
     family: str
-    params: Mapping[str, int] = field(default_factory=dict)
+    # hash=False keeps params out of __hash__ while leaving it in __eq__.
+    # Without it the frozen dataclass auto-generates a __hash__ that hashes a
+    # dict, so hash(spec) and set(specs) both raise TypeError - surprising for
+    # something that reads as an immutable value type.
+    params: Mapping[str, int] = field(default_factory=dict, hash=False)
     solvable: bool = True
 
     @property

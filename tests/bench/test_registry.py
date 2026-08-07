@@ -62,6 +62,17 @@ def test_known_solvability_assignments() -> None:
     assert registry.get("c30").solvable is True
 
 
+def test_group_spec_is_hashable_and_usable_in_sets() -> None:
+    """Frozen value types must be hashable; params holds a dict, so this needs
+    field(hash=False) rather than being free."""
+    s5, a5 = registry.get("s5"), registry.get("a5")
+    assert hash(s5) == hash(registry.get("s5"))
+    assert len({s5, a5, registry.get("s5")}) == 2
+    assert {s5: "x"}[registry.get("s5")] == "x"
+    assert s5 == registry.get("s5")
+    assert s5 != a5
+
+
 def test_complexity_class_strings() -> None:
     assert registry.get("c5").complexity_class == "tc0"
     assert registry.get("s5").complexity_class == "nc1"
