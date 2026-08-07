@@ -20,6 +20,7 @@ Spec: `docs/superpowers/specs/2026-08-07-generatable-group-benchmark-design.md`
 - The correct complexity split is **72 TC0 / 22 NC1**, not the 58/36 the docs claim.
 - Published splits are 100 000 train / 20 000 test per group.
 - New code in `gdg/bench/` and `gdg/cli.py` is fully annotated and passes `mypy --strict`. Google-style docstrings on public functions.
+- Type-checker coverage is split deliberately: `mypy --strict` owns `gdg/bench` and `gdg/cli.py` (its `files` list); `ty` owns `gdg/generators/`, which mypy does not report on. A green bare `mypy` therefore says nothing about the generator modules — use `ty check gdg/bench gdg/generators` for those. Do not "fix" this by widening mypy's `files`: that surfaces ~66 pre-existing errors in `psl.py`'s legacy field-arithmetic block, which the element-ordering constraint forbids restructuring, and the only remedy would be blanket suppression.
 - Errors use exceptions from `gdg/bench/errors.py`, caught only at the CLI boundary. No `Result[T, E]` type in this repo.
 - No emojis in code, comments, or commit messages.
 - Commit messages MUST follow Conventional Commits: `type(scope): description`,
@@ -1430,13 +1431,18 @@ if __name__ == "__main__":
 
 - [ ] **Step 5: Confirm the generators type-check without suppression**
 
-`gdg/bench/groups.py` imports `gdg.generators.*`, so both checkers now reach them. Task 2 converted those modules to the `GroupGenerator` Protocol with typed constructors, so they are expected to pass cleanly. Do **not** add an `ignore_errors` override — if errors appear, they are real.
+`gdg/bench/groups.py` imports `gdg.generators.*`. Task 2 converted those modules to the `GroupGenerator` Protocol with typed constructors, so no suppression should be needed. Do **not** add an `ignore_errors` override — if errors appear, they are real.
+
+Be precise about which checker covers what, because it is easy to believe a green run means more than it does:
+
+- **`ty` is the checker that covers `gdg/generators/`.** It analyses whatever paths you pass it.
+- **`mypy` does not cover them, by design.** Its `files` list is `["gdg/bench"]` (plus `gdg/cli.py` from Task 12). It reaches `gdg/bench` and whatever that imports for *inference*, but does not report errors in the generator modules themselves. Adding them to `files` would surface roughly 66 pre-existing errors in `psl.py`'s legacy field-arithmetic block — code the Global Constraints forbid restructuring — and the only way to green that is the suppression this step exists to avoid. So the split is deliberate: `mypy --strict` owns `gdg/bench` and `gdg/cli.py`; `ty` owns the legacy generator modules.
 
 Run: `.venv/bin/python -m mypy`
-Expected: `Success: no issues found`.
+Expected: `Success: no issues found`. Note this statement covers `gdg/bench` only — do not read it as clearing the generators.
 
 Run: `ty check gdg/bench gdg/generators`
-Expected: `All checks passed!`
+Expected: `All checks passed!` This is the run that actually clears the generators.
 
 Separately, add `requires-python = ">=3.11"` to the `[project]` table. It is currently absent, so `uv` infers the floor from whatever venv exists (3.14 on this machine) while ruff and mypy are both configured for `py311`.
 
