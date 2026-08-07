@@ -115,6 +115,39 @@ corpus is therefore 94 x 120 000 = 11.28 M rows, not 3.76 M. This matters only
 for cost estimates around regeneration, but the corrected figure is used
 throughout this document.
 
+### 2.9 The documented TC0/NC1 split is wrong
+
+`README.md` claims "TC0 (Solvable) - 58 Groups" and "NC1 (Non-Solvable) - 36
+Groups", repeated in the section headings at lines 128 and 139 and mirrored in
+`docs/HF_README.md` and the live card. But the README's own enumeration sums to
+72 and 22, and `generate_all.py` agrees: `len(TC0_GROUPS) == 72`,
+`len(NC1_GROUPS) == 22`. The totals coincide at 94, which is why this survived.
+
+72/22 is also the mathematically correct split. Every group in `TC0_GROUPS` is
+genuinely solvable (cyclic and elementary abelian are abelian; dihedral,
+`S_3`, `S_4`, `A_3`, `A_4`, `F_20`, `F_21` are solvable; `Q_8`/`Q_16`/`Q_32` are
+2-groups hence nilpotent; `PSL(2,2) = S_3` and `PSL(2,3) = A_4`). Every group in
+`NC1_GROUPS` is genuinely non-solvable. So the headline numbers are wrong and the
+lists are right.
+
+This matters beyond cosmetics: the headline plot is accuracy split by complexity
+class, and a reader checking group counts against the class sizes would find
+they disagree.
+
+### 2.10 `get_valid_parameters()` does not cover the published groups
+
+The generators' `get_valid_parameters()` returns parameter sets that diverge
+from what was actually published: cyclic offers 13 degrees but 29 are published
+(missing `c2`, `c11`, `c13`, `c14`, `c16`-`c19`, `c21`-`c24`, `c26`-`c29`), and
+dihedral offers 11 of 18. Conversely it offers `m22`/`m23`/`m24` and
+`f42`/`f55`/`f56`, which were never published.
+
+The authoritative group list is `generate_all.py`'s `TC0_GROUPS | NC1_GROUPS`,
+which was verified to match the 94 published directory names exactly, with no
+difference in either direction. The registry is therefore authored from that
+list, and `get_valid_parameters()` is deleted rather than repaired - the registry
+subsumes it.
+
 ## 3. The composition convention (normative)
 
 This section is the single authoritative statement. All code and prose must
@@ -442,10 +475,21 @@ Tests are written before the implementation they cover.
 ### 8.1 Convention
 
 `compose_sequence` reproduces the section 3 worked example, including the
-asymmetry `compose([a,b]) != compose([b,a])`, and a property test that
-`compose([p_1, ..., p_n] + [p_n^-1, ..., p_1^-1])` is the identity for random
-sequences - which holds only under the section 3 convention and fails under the
-reversed one.
+asymmetry `compose([a,b]) != compose([b,a])`, plus a property test that for
+random sequences and every point `x`,
+
+```
+compose_sequence(seq, d)[x] == seq[0](seq[1](...seq[-1](x)...))
+```
+
+evaluated by folding from the right.
+
+A note for whoever writes these: the obvious-looking property
+`compose([p_1, ..., p_n] + [p_n^-1, ..., p_1^-1]) == identity` is **not**
+usable. It was measured to hold 200/200 under both the section 3 convention and
+the reversed one, because that sequence is self-inverting either way. It would
+pass against the very bug this spec exists to prevent. Use the right-fold
+property above, which was measured to discriminate.
 
 ### 8.2 Registry agreement
 
@@ -490,11 +534,11 @@ generated output using only the file.
 
 ### 8.8 Token-width instrumentation
 
-Because cycle notation is the default and its width varies per element, the
-generator records rendered prompt length in characters for every task, and the
-manifest records the distribution. A later runner adds tokenizer-specific
-counts. This keeps the known confound visible in the data rather than hidden in
-the length axis.
+Because cycle notation is the default and its width varies per element, every
+task record carries a `prompt_chars` field holding its rendered prompt length.
+The distribution is therefore recoverable from any task file without
+recomputation. A later runner adds tokenizer-specific counts on top. This keeps
+the known confound visible in the data rather than hidden in the length axis.
 
 ## 9. Deletions and migrations
 
@@ -507,9 +551,13 @@ the length axis.
 | `BaseGroupGenerator._compute_composition` | Delegate to `compose.py` |
 | `tests/test_data_correctness.py::verify_composition` | Delete (dead and incorrect) |
 | `tests/test_base_individual.py::test_composition_correctness` | Rewrite to fetch metadata rather than silently skip |
-| `gdg/generators/*` | Keep logic; add annotations and Google docstrings |
+| `gdg/generators/*` `get_valid_parameters()` | Delete; superseded by the registry (2.10) |
+| `gdg/generators/*` `main()` | Delete; they call the removed `generate_dataset`, and `cli.py` replaces them |
+| `gdg/generators/*` (remainder) | Keep logic; add annotations and Google docstrings |
 | `README.md:116` | Rewrite to section 3, with the worked example |
-| `docs/HF_README.md:712,719-722` | Same |
+| `README.md:14,25,128,139` | Correct 58/36 to 72/22 (2.9) |
+| `docs/HF_README.md:712,719-722` | Same as `README.md:116` |
+| `docs/HF_README.md` class counts | Correct 58/36 to 72/22 |
 
 ## 10. HF handover pack (prepared, not executed)
 
