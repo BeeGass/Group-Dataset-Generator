@@ -186,6 +186,10 @@ def cohorts() -> dict[int, Cohort]:
 def resolve(selector: str) -> list[GroupSpec]:
     """Expand a CLI group selector.
 
+    Matching is case-insensitive, so ``"S5"`` and ``"TC0"`` work. The legacy
+    ``generate_all.parse_group_spec`` lowercased its input, and silently losing
+    that would be a regression for anyone typing group names by hand.
+
     Args:
         selector: A group name, ``"all"``, ``"tc0"``, ``"nc1"``, or
             ``"degree<N>"`` for a degree-matched cohort.
@@ -194,20 +198,26 @@ def resolve(selector: str) -> list[GroupSpec]:
         Matching specs, ordered by name.
 
     Raises:
-        UnknownGroupError: If the selector matches nothing.
+        UnknownGroupError: If the selector matches nothing. For an unmatched
+            ``degree<N>``, the available cohort degrees are offered as
+            suggestions, since "unknown group 'degree20'" reads as "no such
+            degree" when the real reason is that degree 20 has no non-solvable
+            member to contrast against.
     """
-    if selector == "all":
+    normalised = selector.strip().lower()
+    if normalised == "all":
         return sorted(REGISTRY.values(), key=lambda s: s.name)
-    if selector in ("tc0", "nc1"):
-        return select(complexity_class=selector)
-    if selector.startswith("degree"):
-        suffix = selector[len("degree") :]
+    if normalised in ("tc0", "nc1"):
+        return select(complexity_class=normalised)
+    if normalised.startswith("degree"):
+        suffix = normalised[len("degree") :]
         if suffix.isdigit():
-            cohort = cohorts().get(int(suffix))
+            available = cohorts()
+            cohort = available.get(int(suffix))
             if cohort is None:
-                raise UnknownGroupError(selector)
+                raise UnknownGroupError(selector, [f"degree{d}" for d in sorted(available)])
             return sorted([*cohort.solvable, *cohort.non_solvable], key=lambda s: s.name)
-    return [get(selector)]
+    return [get(normalised)]
 
 
 def selectors(names: Sequence[str]) -> list[GroupSpec]:
