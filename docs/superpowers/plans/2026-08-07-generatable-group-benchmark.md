@@ -28,6 +28,8 @@ Spec: `docs/superpowers/specs/2026-08-07-generatable-group-benchmark-design.md`
   breaking changes. A pre-commit hook rejects anything else, so a non-conforming
   message will block your commit step. The exact subject line to use is given in
   each task's commit step; use it verbatim.
+  The subject line must also be 72 characters or fewer - a second hook check
+  rejects longer ones.
 - `TASK_SCHEMA = "gdg.tasks/1"` is the task-file schema string, used both in the manifest and as a term in seed derivation.
 
 ---
