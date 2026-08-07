@@ -16,6 +16,7 @@ Spec: `docs/superpowers/specs/2026-08-07-generatable-group-benchmark-design.md`
 - Permutations are one-line notation: `p[i]` is the image of `i`.
 - No global `np.random` calls anywhere in `gdg/bench/`. All randomness comes from `np.random.Generator` instances derived in `gdg/bench/sampling.py`.
 - Element ordering from `gdg/generators/*` must never change. Index `i` denotes the same permutation across runs and versions; changing it silently invalidates every published v1 target.
+- **One authorised exception, Task 5 only:** `psl2_4`, `psl2_8`, `psl2_9` and `psl3_4` build a proper subgroup of their namesake and are deliberately being corrected, which changes their ordering and voids their v1 targets. The user authorised exactly this. No other group's ordering may change, and within `psl.py` the `n == 1` (prime field) path must stay byte-identical so the other eight PSL groups keep their valid ordering.
 - The 94 authoritative group names are `TC0_GROUPS | NC1_GROUPS` from `gdg/generate_all.py` (verified to match the published directory names exactly). Do **not** use `get_valid_parameters()` — it diverges from what was published.
 - The correct complexity split is **72 TC0 / 22 NC1**, not the 58/36 the docs claim.
 - Published splits are 100 000 train / 20 000 test per group.
@@ -1503,7 +1504,240 @@ ordering, which published targets depend on."
 
 ---
 
-### Task 5: Deterministic per-item sampling
+### Task 5: Fix PSL field arithmetic for proper prime powers
+
+**Files:**
+- Modify: `gdg/generators/psl.py`, `gdg/bench/group_table.json`, `gdg/bench/registry.py`
+- Test: `tests/generators/test_psl_orders.py`, `tests/bench/test_registry.py`
+
+**Interfaces:**
+- Consumes: `build_elements` (Task 4), `REGISTRY` (Task 3)
+- Produces: no new public API; `psl2_4`, `psl2_8`, `psl2_9`, `psl3_4` now build their real groups, and `psl2_4`/`psl2_8` become `solvable=True`
+
+**The defect.** Four PSL generators enumerate a proper subgroup of the group their name claims. Measured against the closed forms `|PSL(2,q)| = q(q²−1)/gcd(2,q−1)` and `|PSL(3,q)| = q³(q³−1)(q²−1)/gcd(3,q−1)`:
+
+| group | true order | builds | degree | labelled | actually solvable |
+|---|---|---|---|---|---|
+| `psl2_4` | 60 | **10** | 5 | nc1 | **yes** |
+| `psl2_8` | 504 | **18** | 9 | nc1 | **yes** |
+| `psl2_9` | 360 | **60** | 10 | nc1 | no (is A₅) |
+| `psl3_4` | 20160 | **168** | 21 | nc1 | no (is PSL(2,7)) |
+
+Every affected group has `q` a proper prime power (4 = 2², 8 = 2³, 9 = 3²). All eight PSL groups with prime `q` are correct. The published HuggingFace dataset has the identical defect — this is not a regression.
+
+Why it matters beyond naming: `psl2_4` is **solvable, labelled NC¹, and sits at degree 5**, which is the flagship degree-matched cohort against `s5` and `a5`. Any TC⁰-vs-NC¹ result computed over the current NC¹ set is contaminated. `psl2_9` and `psl3_4` are silent duplicates of `a5` and `psl2_7`.
+
+**Root cause.** `generate_psl3_matrices` (`psl.py:266`) returns only the elementary matrices E₁₂(1), E₂₁(1), E₂₃(1), E₃₂(1) — coefficient always the field's `one`. Over 𝔽_{p^n} with n > 1, elementary matrices with prime-field coefficients generate only the SL(3,p) subgroup, which is why `psl3_4` yields exactly |PSL(3,2)| = 168. `generate_psl2_matrices` (`psl.py:238`) has the same shape: one shift and one translation by a single primitive element, which does not generate SL(2,q) when n > 1.
+
+`FiniteField`, `FieldElement`, `Polynomial` and `find_irreducible_poly` are already correct and already carry irreducible polynomials for (2,2), (3,2) and (2,3). The field arithmetic is not the problem; the generating sets are.
+
+**The blast-radius constraint, which governs this task.** Changing a generating set changes the breadth-first expansion order, and element ordering is what published targets are indices into. So:
+
+> **The corrected generating sets must apply only when `n > 1`. The `n == 1` path must be left byte-identical.**
+
+All eight prime-`q` PSL groups (`psl2_2`, `psl2_3`, `psl2_5`, `psl2_7`, `psl2_11`, `psl3_2`, `psl3_3`, `psl3_5`) already build correctly and their published targets are valid. Touching their code path would invalidate them for no benefit, and would break the golden hashes for `psl2_7` and `psl2_11` in `tests/generators/test_element_ordering.py`. Those hashes must not change.
+
+Only `psl2_4`, `psl2_8`, `psl2_9` and `psl3_4` may change, and their v1 published targets are knowingly void — the user authorised exactly this.
+
+- [ ] **Step 1: Write the failing test**
+
+Create `tests/generators/test_psl_orders.py`:
+
+```python
+"""Every PSL group must build the group its name claims.
+
+Four of these (psl2_4, psl2_8, psl2_9, psl3_4) built a proper subgroup before
+this task, in both the code and the published v1 dataset. Every affected case
+has q a proper prime power, so the guard is: does the constructed order match
+the closed form for all q, prime or not?
+"""
+
+from math import gcd
+
+import pytest
+
+from gdg.bench import registry
+from gdg.bench.groups import build_elements
+from gdg.bench.table import build_index
+
+
+def psl_order(dim: int, q: int) -> int:
+    """Closed-form order of PSL(dim, q)."""
+    if dim == 2:
+        return q * (q * q - 1) // gcd(2, q - 1)
+    if dim == 3:
+        return q**3 * (q**3 - 1) * (q**2 - 1) // gcd(3, q - 1)
+    raise ValueError(f"no closed form wired up for dim={dim}")
+
+
+PSL_GROUPS = [
+    ("psl2_2", 2, 2), ("psl2_3", 2, 3), ("psl2_4", 2, 4), ("psl2_5", 2, 5),
+    ("psl2_7", 2, 7), ("psl2_8", 2, 8), ("psl2_9", 2, 9), ("psl2_11", 2, 11),
+    ("psl3_2", 3, 2), ("psl3_3", 3, 3), ("psl3_4", 3, 4), ("psl3_5", 3, 5),
+]
+
+
+@pytest.mark.parametrize("name,dim,q", PSL_GROUPS)
+def test_psl_builds_the_group_its_name_claims(name: str, dim: int, q: int) -> None:
+    spec = registry.get(name)
+    assert len(build_elements(spec)) == psl_order(dim, q), (
+        f"{name} enumerates a proper subgroup; it is not PSL({dim},{q})"
+    )
+
+
+@pytest.mark.parametrize("name,dim,q", PSL_GROUPS)
+def test_psl_registry_order_matches_the_closed_form(name: str, dim: int, q: int) -> None:
+    assert registry.get(name).order == psl_order(dim, q)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", ["psl2_4", "psl2_8", "psl2_9"])
+def test_repaired_psl_groups_are_closed(name: str) -> None:
+    """Closure is the property a wrong generating set silently preserves."""
+    import numpy as np
+
+    from gdg.bench.compose import compose_sequence
+
+    spec = registry.get(name)
+    elements = build_elements(spec)
+    index = build_index(elements)
+    rng = np.random.default_rng(0)
+    for _ in range(300):
+        i, j = rng.integers(0, len(elements), size=2)
+        product = compose_sequence([elements[i], elements[j]], spec.degree)
+        assert tuple(int(x) for x in product) in index
+
+
+def test_solvability_labels_match_the_repaired_groups() -> None:
+    """psl2_4 and psl2_8 were labelled nc1 while building solvable groups."""
+    assert registry.get("psl2_4").solvable is False   # PSL(2,4) = A5
+    assert registry.get("psl2_8").solvable is False   # PSL(2,8) is simple
+    assert registry.get("psl2_9").solvable is False   # PSL(2,9) = A6
+    assert registry.get("psl3_4").solvable is False   # PSL(3,4) is simple
+```
+
+- [ ] **Step 2: Run to verify it fails**
+
+Run: `.venv/bin/python -m pytest tests/generators/test_psl_orders.py -v -m "not slow"`
+Expected: FAIL for `psl2_4`, `psl2_8`, `psl2_9`, `psl3_4` in both order tests; the other eight PASS.
+
+- [ ] **Step 3: Fix the generating sets, `n > 1` only**
+
+In `gdg/generators/psl.py`, change `generate_psl2_matrices` and `generate_psl3_matrices` so that the existing generating set is used unchanged when `n == 1`, and a corrected set is used when `n > 1`.
+
+For `n > 1`, use elementary matrices with coefficients ranging over the whole field. SL(m, q) is generated by its transvections E_ij(λ) for all i ≠ j and all λ in 𝔽_q*, so this is sufficient for both dimensions:
+
+- **PSL(2,q):** for every nonzero λ in 𝔽_q, emit `[[one, λ], [zero, one]]` and `[[one, zero], [λ, one]]`. Keep the existing `shift` matrix as well.
+- **PSL(3,q):** for every nonzero λ in 𝔽_q and every ordered pair `(i, j)` with `i != j` in `range(3)`, emit the identity with `λ` placed at position `(i, j)`.
+
+Enumerate the field's nonzero elements with `FieldElement.from_integer(i, field) for i in range(1, field.q)`, which is already how `generate_psl2_matrices` scans for a primitive element.
+
+Guard the branch explicitly and comment why, so nobody later "simplifies" the two paths back together. Structure each function as: build the field, then `if n == 1:` return today's generating set with **every line below that branch unchanged**, else build and return the corrected set. The comment on the `n == 1` branch must say that its BFS ordering is what published v1 targets for `psl2_{2,3,5,7,11}` and `psl3_{2,3,5}` are indices into, and that it must not be touched.
+
+The `n > 1` branch for PSL(2,q) looks like this — adapt the three-dimensional case the same way:
+
+```python
+    nonzero = [FieldElement.from_integer(i, field) for i in range(1, field.q)]
+    nonzero = [e for e in nonzero if not (e == field.zero)]
+    one, zero = field.one, field.zero
+    generators = [np.array([[zero, zero - one], [one, zero]], dtype=object)]
+    for lam in nonzero:
+        generators.append(np.array([[one, lam], [zero, one]], dtype=object))
+        generators.append(np.array([[one, zero], [lam, one]], dtype=object))
+    return generators, field
+```
+
+Do not modify `FiniteField`, `FieldElement`, `Polynomial`, `find_irreducible_poly`, `_get_projective_space_points`, `_convert_matrices_to_permutations`, or `_expand_generators_to_full_group`. The defect is confined to the two generating-set functions.
+
+- [ ] **Step 4: Verify the fix and the blast radius**
+
+Run: `.venv/bin/python -m pytest tests/generators/test_psl_orders.py -v -m "not slow"`
+Expected: all 24 PASS.
+
+Run: `.venv/bin/python -m pytest tests/generators/test_element_ordering.py -v`
+Expected: PASS **with the recorded hashes unchanged**. `psl2_7` and `psl2_11` have prime `q`, so they take the `n == 1` path and their ordering must be untouched. If either hash fails, your change leaked into the prime-field path — fix that rather than updating the hash.
+
+Then confirm the eight prime-`q` groups still reproduce the published `permutation_map` exactly:
+
+```bash
+lease run --cpus 4 --mem 8G --time 30m -- .venv/bin/python - <<'EOF'
+import json, sys
+from huggingface_hub import hf_hub_download
+from gdg.bench import registry
+from gdg.bench.groups import build_elements
+
+for name in ["psl2_2", "psl2_3", "psl2_5", "psl2_7", "psl2_11",
+             "psl3_2", "psl3_3", "psl3_5"]:
+    p = hf_hub_download("BeeGass/Group-Theory-Collection",
+                        f"data/{name}/metadata.json", repo_type="dataset")
+    pm = json.load(open(p))["permutation_map"]
+    published = [[int(x) for x in pm[str(i)]] for i in range(len(pm))]
+    ours = [[int(x) for x in e] for e in build_elements(registry.get(name))]
+    print(f"{name:9} identical={ours == published}")
+EOF
+```
+
+Expected: `identical=True` for all eight. Any `False` means the prime-field path changed and published data has been invalidated — stop and report.
+
+- [ ] **Step 5: Update solvability labels**
+
+`psl2_4` and `psl2_8` are currently `solvable=True` in nothing — they are already `solvable=False` in `registry.py` because solvability was authored from the *name*. Now that the groups match their names, those labels are correct for the first time. Confirm `gdg/bench/registry.py` still marks all of `psl2_4`, `psl2_8`, `psl2_9`, `psl3_4` as `solvable=False`, and that the 72/22 split is unchanged.
+
+Update the explicit `SOLVABLE_NAMES` / `NON_SOLVABLE_NAMES` sets in `tests/bench/test_registry.py` only if they disagree. They should not — the names were always right; the enumeration was wrong.
+
+- [ ] **Step 6: Regenerate the group table**
+
+Run: `lease run --cpus 8 --mem 16G --time 1h -- .venv/bin/python scripts/build_group_table.py`
+
+`psl3_4` grows from 168 to 20 160 elements, so this is heavier than before but still modest. Confirm the four changed rows:
+
+```
+psl2_4   order=60      degree=5
+psl2_8   order=504     degree=9
+psl2_9   order=360     degree=10
+psl3_4   order=20160   degree=21
+```
+
+Degrees may also change — the projective space is computed over the correct field now. Record whatever the script produces; do not hand-edit the file.
+
+- [ ] **Step 7: Full verification**
+
+Run: `lease run --cpus 8 --mem 16G --time 1h -- .venv/bin/python -m pytest tests/ -q -m "not network"`
+Expected: PASS.
+
+Run: `.venv/bin/python -m mypy && ty check gdg/bench gdg/generators tests/bench && .venv/bin/python -m ruff check gdg tests scripts && .venv/bin/python -m ruff format --check gdg tests scripts`
+Expected: clean.
+
+- [ ] **Step 8: Commit**
+
+```bash
+git add -A
+git commit -m "fix(generators): build real PSL groups over prime-power fields
+
+generate_psl2_matrices and generate_psl3_matrices used elementary
+matrices with prime-field coefficients only, which generate a proper
+subgroup when q = p^n with n > 1. Measured against the closed forms:
+psl2_4 built order 10 instead of 60, psl2_8 built 18 instead of 504,
+psl2_9 built 60 instead of 360, and psl3_4 built 168 instead of 20160.
+
+Two of those, psl2_4 and psl2_8, are solvable groups that sat in the
+NC1 class, and psl2_4 is at degree 5 inside the degree-matched cohort
+against s5 and a5 - so the headline TC0-vs-NC1 comparison was
+contaminated. psl2_9 and psl3_4 were silent duplicates of a5 and
+psl2_7.
+
+The corrected generating sets apply only when n > 1. The prime-field
+path is untouched, so the eight PSL groups with prime q keep the
+element ordering their published targets are indices into, verified
+against the published permutation_map.
+
+The published v1 data for these four groups is void and needs
+regeneration."
+```
+
+---
+
+### Task 6: Deterministic per-item sampling
 
 **Files:**
 - Create: `gdg/bench/sampling.py`
@@ -1652,7 +1886,7 @@ resumable and immune to unrelated global RNG use."
 
 ---
 
-### Task 6: Task file format
+### Task 7: Task file format
 
 **Files:**
 - Create: `gdg/bench/task.py`
@@ -1957,7 +2191,7 @@ user to drop every non-abelian group."
 
 ---
 
-### Task 7: Renderer protocol and the index renderer
+### Task 8: Renderer protocol and the index renderer
 
 **Files:**
 - Create: `gdg/bench/render/__init__.py`, `gdg/bench/render/index.py`
@@ -2213,7 +2447,7 @@ machinery."
 
 ---
 
-### Task 8: Cycle-notation renderer
+### Task 9: Cycle-notation renderer
 
 **Files:**
 - Create: `gdg/bench/render/cycle.py` (replacing the placeholder)
@@ -2487,7 +2721,7 @@ non-uniqueness of cycle notation does not affect scoring."
 
 ---
 
-### Task 9: Inline one-line-array renderer
+### Task 10: Inline one-line-array renderer
 
 **Files:**
 - Create: `gdg/bench/render/inline.py` (replacing the placeholder)
@@ -2664,7 +2898,7 @@ linearly with sequence length rather than varying per element."
 
 ---
 
-### Task 10: Sweep generation
+### Task 11: Sweep generation
 
 **Files:**
 - Create: `gdg/bench/generate.py`
@@ -2904,7 +3138,7 @@ the previous scheme was not."
 
 ---
 
-### Task 11: Verifier
+### Task 12: Verifier
 
 **Files:**
 - Create: `gdg/bench/verify.py`
@@ -3148,7 +3382,7 @@ self-describing guarantee is executable rather than aspirational."
 
 ---
 
-### Task 12: CLI
+### Task 13: CLI
 
 **Files:**
 - Create: `gdg/cli.py`
@@ -3440,7 +3674,7 @@ failure is exit code 1."
 
 ---
 
-### Task 13: HuggingFace corpus export
+### Task 14: HuggingFace corpus export
 
 **Files:**
 - Create: `gdg/bench/export_hf.py`
@@ -3711,7 +3945,7 @@ of why they total 200 MB."
 
 ---
 
-### Task 14: Published-split regression test
+### Task 15: Published-split regression test
 
 **Files:**
 - Create: `tests/bench/test_published_split.py`
@@ -3813,6 +4047,8 @@ def test_abelian_control_matches_both_conventions():
     assert backwards == rows
 
 
+# psl2_4, psl2_8, psl2_9 and psl3_4 are deliberately absent: Task 5 corrected
+# their enumeration, so their v1 published targets are void by design.
 @pytest.mark.parametrize("group", ["s5", "a5", "c5", "m11", "f20", "psl2_7"])
 def test_our_generators_reproduce_the_published_permutation_map(group):
     """Element ordering must be unchanged, or every published target breaks.
@@ -3864,7 +4100,7 @@ Also pins element ordering, which published targets are indices into."
 
 ---
 
-### Task 15: Documentation corrections
+### Task 16: Documentation corrections
 
 **Files:**
 - Modify: `README.md`, `docs/HF_README.md`, `docs/ARCHITECTURE.md`
@@ -4046,7 +4282,29 @@ produce. Reproducible per item from `(group, length, index, seed)`, independent
 of generation order and of global numpy state. The task-file `schema` field
 versions the format separately from the dataset.
 
-Targets are unchanged between v1 and v2; only the sampling scheme differs.
+Targets are unchanged between v1 and v2 for 90 of the 94 groups; only the
+sampling scheme differs.
+
+### Known defect in v1: four PSL groups
+
+`psl2_4`, `psl2_8`, `psl2_9` and `psl3_4` do **not** contain the group their name
+claims. Their generator used elementary matrices with prime-field coefficients,
+which over $\mathbb{F}_{p^n}$ with $n > 1$ generate only a proper subgroup:
+
+| group | should be | v1 actually contains |
+|---|---|---|
+| `psl2_4` | PSL(2,4), order 60 | a solvable group of order 10 |
+| `psl2_8` | PSL(2,8), order 504 | a solvable group of order 18 |
+| `psl2_9` | PSL(2,9), order 360 | $A_5$, order 60 |
+| `psl3_4` | PSL(3,4), order 20160 | PSL(2,7), order 168 |
+
+Two of these are **solvable groups filed under NC¹**, and `psl2_4` acts on 5
+points, so it lands in the degree-5 cohort alongside $S_5$ and $A_5$. Any
+TC⁰-versus-NC¹ result computed over the v1 NC¹ set is contaminated. `psl2_9` and
+`psl3_4` duplicate `a5` and `psl2_7`.
+
+Groups with prime $q$ were never affected and remain valid. If you have used
+these four, exclude them and re-run; v2 builds them correctly.
 ```
 
 - [ ] **Step 7: Run tests**
@@ -4072,7 +4330,7 @@ Adds a test so neither claim can regress."
 
 ---
 
-### Task 16: Retire the legacy entry point and repair the legacy tests
+### Task 17: Retire the legacy entry point and repair the legacy tests
 
 **Files:**
 - Delete: `gdg/generate_all.py`
@@ -4203,7 +4461,7 @@ convention under a comment claiming otherwise."
 
 ---
 
-### Task 17: HuggingFace handover pack
+### Task 18: HuggingFace handover pack
 
 **Files:**
 - Create: `scripts/hf_handover/README.md`, `scripts/hf_handover/dataset_card.md`, `scripts/hf_handover/dedupe_tc0_nc1.sh`, `scripts/hf_handover/delete_loading_script.sh`
@@ -4499,6 +4757,32 @@ Every group directory has a `metadata.json` carrying `permutation_map`,
 > shown.
 ```
 
+5. Add an erratum section for the four defective PSL groups. This is the most consequential correction on the card, because two of them are solvable groups filed under NC¹ and one sits in the degree-5 cohort:
+
+````markdown
+## Erratum: four PSL configs are defective in this revision
+
+`psl2_4`, `psl2_8`, `psl2_9` and `psl3_4` do not contain the group their name
+claims. The generator used elementary matrices with prime-field coefficients,
+which over GF(p^n) with n > 1 generate only a proper subgroup.
+
+| config | should be | actually contains |
+|---|---|---|
+| `psl2_4` | PSL(2,4), order 60 | a **solvable** group of order 10 |
+| `psl2_8` | PSL(2,8), order 504 | a **solvable** group of order 18 |
+| `psl2_9` | PSL(2,9), order 360 | A5, order 60 |
+| `psl3_4` | PSL(3,4), order 20160 | PSL(2,7), order 168 |
+
+**If you are using this dataset for a TC0-versus-NC1 comparison, exclude these
+four.** Two are solvable groups labelled non-solvable, and `psl2_4` acts on 5
+points, so it falls in the degree-matched cohort against S5 and A5. The other
+two duplicate `a5` and `psl2_7` and add no new information.
+
+All PSL configs with prime q — `psl2_2`, `psl2_3`, `psl2_5`, `psl2_7`,
+`psl2_11`, `psl3_2`, `psl3_3`, `psl3_5` — were never affected and are correct.
+The remaining 86 groups are unaffected.
+````
+
 - [ ] **Step 7: Run tests**
 
 Run: `.venv/bin/python -m pytest tests/bench/test_handover.py -v`
@@ -4529,7 +4813,7 @@ the mapping was missing and drop every non-abelian group."
 
 ---
 
-### Task 18: Final verification
+### Task 19: Final verification
 
 **Files:** none
 
