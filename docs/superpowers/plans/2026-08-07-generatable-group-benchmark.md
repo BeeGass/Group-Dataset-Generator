@@ -22,6 +22,12 @@ Spec: `docs/superpowers/specs/2026-08-07-generatable-group-benchmark-design.md`
 - New code in `gdg/bench/` and `gdg/cli.py` is fully annotated and passes `mypy --strict`. Google-style docstrings on public functions.
 - Errors use exceptions from `gdg/bench/errors.py`, caught only at the CLI boundary. No `Result[T, E]` type in this repo.
 - No emojis in code, comments, or commit messages.
+- Commit messages MUST follow Conventional Commits: `type(scope): description`,
+  lowercase description, no trailing period. Valid types: feat, fix, docs, style,
+  refactor, perf, test, chore, ci, build, revert. Append `!` before the colon for
+  breaking changes. A pre-commit hook rejects anything else, so a non-conforming
+  message will block your commit step. The exact subject line to use is given in
+  each task's commit step; use it verbatim.
 - `TASK_SCHEMA = "gdg.tasks/1"` is the task-file schema string, used both in the manifest and as a term in seed derivation.
 
 ---
@@ -275,7 +281,7 @@ Expected: clean. If `ruff format --check` fails, run `.venv/bin/python -m ruff f
 
 ```bash
 git add pyproject.toml gdg/bench/__init__.py gdg/bench/compose.py tests/bench/
-git commit -m "Add composition module defining the normative convention
+git commit -m "feat(bench): add composition module defining the normative convention
 
 Single implementation of permutation composition, with the spec's
 hand-checkable S3 example as a doctest. The property test folds from
@@ -546,7 +552,7 @@ Note: `tests/generators/*` and the old top-level tests will now fail to import, 
 
 ```bash
 git add gdg/bench/errors.py gdg/base_generator.py tests/bench/test_errors.py
-git commit -m "Replace unreachable lookup fallback with a hard failure
+git commit -m "fix(bench): replace unreachable lookup fallback with a hard failure
 
 The linear scan in _find_permutation_index could never succeed where the
 dict lookup failed: both were measured to agree on every input including
@@ -910,7 +916,7 @@ Expected: clean.
 
 ```bash
 git add gdg/bench/registry.py tests/bench/test_registry.py
-git commit -m "Add declarative registry for the 94 published groups
+git commit -m "feat(bench): add declarative registry for the 94 published groups
 
 Names and solvability are authored here; order and degree load from a
 generated table so no exact value is hand-typed. Encodes the correct
@@ -1194,7 +1200,7 @@ Expected: PASS
 
 ```bash
 git add gdg/bench/groups.py gdg/bench/group_table.json scripts/build_group_table.py tests/bench/test_groups.py
-git commit -m "Add element construction and the generated group table
+git commit -m "feat(bench): add element construction and the generated group table
 
 Order and degree are derived by constructing each group rather than
 transcribed, so a wrong constant cannot ship. table_sha256 pins element
@@ -1342,7 +1348,7 @@ Expected: PASS
 
 ```bash
 git add gdg/bench/sampling.py tests/bench/test_sampling.py
-git commit -m "Add per-item deterministic RNG derivation
+git commit -m "feat(bench): add per-item deterministic RNG derivation
 
 Replaces global np.random.seed, under which output depended on what else
 was generated first in the same process. Seeds derive from
@@ -1648,7 +1654,7 @@ Expected: PASS
 
 ```bash
 git add gdg/bench/task.py tests/bench/test_task.py
-git commit -m "Add self-describing JSONL task file format
+git commit -m "feat(bench): add self-describing JSONL task file format
 
 Manifest carries the referenced element table so a task is checkable
 with no out-of-band file, which is the failure that led a downstream
@@ -1904,7 +1910,7 @@ Expected: PASS
 
 ```bash
 git add gdg/bench/render/ tests/bench/test_render_registry.py
-git commit -m "Add renderer protocol and raw-index renderer
+git commit -m "feat(bench): add renderer protocol and raw-index renderer
 
 parse_answer returns an element index rather than a string, so answer
 canonicalisation is a property of the interface rather than per-renderer
@@ -2179,7 +2185,7 @@ Note: `parse_answer` scans `elements` linearly. That is acceptable because `elem
 
 ```bash
 git add gdg/bench/render/cycle.py gdg/bench/render/__init__.py tests/bench/test_render_cycle.py
-git commit -m "Add cycle-notation renderer as the LLM-facing default
+git commit -m "feat(bench): add cycle-notation renderer as the LLM-facing default
 
 Parsing resolves any spelling of a cycle to the same element index, so
 non-uniqueness of cycle notation does not affect scoring."
@@ -2356,7 +2362,7 @@ Expected: PASS
 
 ```bash
 git add gdg/bench/render/inline.py gdg/bench/render/__init__.py tests/bench/test_render_inline.py
-git commit -m "Add inline one-line-array renderer
+git commit -m "feat(bench): add inline one-line-array renderer
 
 Fixed-width alternative to cycle notation, so prompt width scales
 linearly with sequence length rather than varying per element."
@@ -2595,7 +2601,7 @@ Expected: PASS
 
 ```bash
 git add gdg/bench/generate.py tests/bench/test_generate.py
-git commit -m "Add deterministic sweep generation
+git commit -m "feat(bench): add deterministic sweep generation
 
 Tasks derive from (group, length, index, seed) only. Tested to be
 identical regardless of generation order or global numpy state, which
@@ -2840,7 +2846,7 @@ Expected: PASS
 
 ```bash
 git add gdg/bench/verify.py tests/bench/test_verify.py
-git commit -m "Add shipped verifier
+git commit -m "feat(bench): add shipped verifier
 
 verify_file uses only the task file's own manifest, so the
 self-describing guarantee is executable rather than aspirational."
@@ -3121,7 +3127,7 @@ Expected: cohorts printed with at least one degree; generation reports 15 tasks;
 
 ```bash
 git add gdg/cli.py gdg/__init__.py tests/bench/test_cli.py
-git commit -m "Add gdg CLI with groups, generate and verify subcommands
+git commit -m "feat(cli): add groups, generate and verify subcommands
 
 Errors surface as exit code 2 with a one-line message; verification
 failure is exit code 1."
@@ -3390,7 +3396,7 @@ Expected: PASS
 
 ```bash
 git add gdg/bench/export_hf.py gdg/cli.py tests/bench/test_export_hf.py
-git commit -m "Add HuggingFace corpus export as a serializer on the core
+git commit -m "feat(bench): add HuggingFace corpus export as a serializer on the core
 
 Same six-column layout as v1 so existing consumers keep working, but
 sharing one sampler and one composer with task generation. metadata.json
@@ -3533,7 +3539,7 @@ If `test_our_generators_reproduce_the_published_permutation_map` fails, **stop**
 
 ```bash
 git add tests/bench/test_published_split.py
-git commit -m "Add regression test against the published v1 split
+git commit -m "test(bench): add regression test against the published v1 split
 
 Recomputes targets from permutation_map for s5, a5 and m11 and requires
 300/300, with c5 as the abelian control that matches both conventions.
@@ -3590,7 +3596,8 @@ def test_states_the_correct_convention(path):
 @pytest.mark.parametrize("path", DOCS, ids=lambda p: str(p))
 def test_complexity_counts_are_72_and_22(path):
     text = path.read_text()
-    assert "58" not in text or "72" in text
+    assert "72" in text, f"{path} does not state the solvable count"
+    assert "22" in text, f"{path} does not state the non-solvable count"
     for wrong in ["TC⁰ (Solvable) - 58", "NC¹ (Non-Solvable) - 36",
                   "TC⁰ Groups (58 total)", "NC¹ Groups (36 total)"]:
         assert wrong not in text, f"{path} still claims {wrong}"
@@ -3735,7 +3742,7 @@ Expected: PASS
 
 ```bash
 git add README.md docs/HF_README.md docs/ARCHITECTURE.md tests/bench/test_docs.py
-git commit -m "Correct the composition convention and complexity counts in docs
+git commit -m "docs: correct the composition convention and complexity counts
 
 The stated order was backwards in both its formula and its operational
 gloss. Verified against the published data: the code order matches
@@ -3900,7 +3907,7 @@ Expected: clean.
 
 ```bash
 git add -A
-git commit -m "Retire the legacy pipeline and modernize the generators
+git commit -m "refactor!: retire the legacy pipeline and modernize the generators
 
 Deletes generate_all.py and get_valid_parameters, which offered 13 cyclic
 degrees where 29 were published and listed m22/m23/m24 and f42/f55/f56
@@ -4230,7 +4237,7 @@ Expected: both print DRY RUN and exit 0 without touching the network.
 
 ```bash
 git add scripts/hf_handover tests/bench/test_handover.py
-git commit -m "Add prepared HuggingFace handover pack
+git commit -m "chore(hf): add prepared HuggingFace handover pack
 
 Corrected dataset card, dedupe script for the 16.99 GB TC0/NC1
 duplication, and removal of the dead loading script. Nothing runs
@@ -4286,7 +4293,7 @@ Expected: `IDENTICAL`. This is the property the old pipeline lacked.
 - [ ] **Step 6: Commit any formatting fixes and open the PR**
 
 ```bash
-git add -A && git commit -m "Formatting and lint fixes" || echo "nothing to commit"
+git add -A && git commit -m "style: apply formatting and lint fixes" || echo "nothing to commit"
 git push -u origin feat/generatable-benchmark
 gh pr create --fill
 ```
