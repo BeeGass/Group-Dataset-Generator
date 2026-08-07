@@ -33,6 +33,7 @@ Spec: `docs/superpowers/specs/2026-08-07-generatable-group-benchmark-design.md`
   The subject line must also be 72 characters or fewer - a second hook check
   rejects longer ones.
 - `TASK_SCHEMA = "gdg.tasks/1"` is the task-file schema string, used both in the manifest and as a term in seed derivation.
+- **Any mutation testing must run with `PYTHONDONTWRITEBYTECODE=1` and a purged `__pycache__` between runs.** This has already produced two wrong results in this plan. CPython invalidates a `.pyc` on `(mtime, size)`, so a mutation that preserves file length and lands in the same mtime tick as its revert leaves stale bytecode in place. Both a false *failure* (observed twice) and a false *pass* are possible, and a false pass silently invalidates the whole mutation result — which is the evidence a "these tests actually bite" claim rests on.
 
 ---
 
