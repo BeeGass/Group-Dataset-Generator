@@ -3786,9 +3786,20 @@ def test_abelian_control_matches_both_conventions():
     assert backwards == rows
 
 
-@pytest.mark.parametrize("group", ["s5", "a5", "c5", "m11"])
+@pytest.mark.parametrize("group", ["s5", "a5", "c5", "m11", "f20", "psl2_7"])
 def test_our_generators_reproduce_the_published_permutation_map(group):
-    """Element ordering must be unchanged, or every published target breaks."""
+    """Element ordering must be unchanged, or every published target breaks.
+
+    `m11`, `f20` and `psl2_7` are the important cases: those families
+    materialise their elements from a Python set, so their ordering is
+    set-iteration order rather than an explicit sort. `tests/generators/
+    test_element_ordering.py` pins that ordering against a golden hash, but only
+    against current behaviour. This test is the only place the ordering is
+    checked against the actually published artifact, which is what makes the
+    "reproduces the published ordering" claim in those generators' docstrings
+    falsifiable. `s5` (itertools order) and `c5` (constructed directly) are
+    controls.
+    """
     metadata, _ = _published(group)
     published = [
         [int(x) for x in metadata["permutation_map"][str(i)]]
@@ -4509,6 +4520,13 @@ Expected: PASS. Confirm `test_published_targets_match_our_convention` reports 30
 
 Run: `.venv/bin/python -m mypy gdg/bench gdg/cli.py && .venv/bin/python -m ruff check gdg tests scripts && .venv/bin/python -m ruff format --check gdg tests scripts`
 Expected: clean.
+
+Then run `ty`, which is the only checker covering `gdg/generators/` and `tests/` (see Global Constraints on the coverage split):
+
+Run: `ty check gdg tests`
+Expected: `All checks passed!`
+
+This matters because several static guarantees rest on `ty` alone — notably the `list[GroupGenerator]` annotation in `tests/bench/test_protocols.py`, which is what actually pins Protocol conformance. There is no CI or pre-commit hook in this repo, so this step is the only gate that enforces them.
 
 Also confirm a bare `mypy` works now that every path in `files` exists:
 
