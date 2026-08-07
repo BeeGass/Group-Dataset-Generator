@@ -1,11 +1,7 @@
-"""
-Group Dataset Generator (gdg) - A package for generating permutation group datasets.
-"""
+"""Group Dataset Generator: permutation-group composition datasets and benchmark."""
 
-from .base_generator import BaseGroupGenerator
+from gdg.bench.protocols import GroupGenerator
 
-__all__ = [
-    "BaseGroupGenerator",
-]
+__all__ = ["GroupGenerator"]
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

@@ -1,91 +1,39 @@
-#!/usr/bin/env python3
-"""
-Generator for cyclic group datasets.
-"""
+"""Generator for cyclic groups C_n."""
 
 import numpy as np
-from typing import List, Dict
 
-from ..base_generator import BaseGroupGenerator
+__all__ = ["CyclicGroupGenerator"]
 
 
-class CyclicGroupGenerator(BaseGroupGenerator):
-    """Generator for cyclic groups Cn."""
+class CyclicGroupGenerator:
+    """Enumerates the cyclic group C_n as permutations on ``n`` points."""
 
-    def get_group_name(self) -> str:
-        return "cyclic"
+    def __init__(self, n: int) -> None:
+        """Initialise for order ``n``.
 
-    def generate_group(self, n: int) -> List[np.ndarray]:
-        """Generate cyclic group Cn."""
+        Args:
+            n: Order of the group, and the number of points it acts on.
+
+        Raises:
+            ValueError: If ``n`` is not positive.
+        """
         if n < 1:
             raise ValueError(f"n must be positive, got {n}")
+        self.n = n
 
-        # Cyclic group elements are powers of a generator
-        # We represent them as permutations
-        perms = []
-        for k in range(n):
-            # k-th power of the basic n-cycle (0 1 2 ... n-1)
-            perm = np.array([(i + k) % n for i in range(n)])
-            perms.append(perm)
+    def get_group_name(self) -> str:
+        """Return the family name."""
+        return "cyclic"
 
-        return perms
+    def generate_group(self) -> list[np.ndarray]:
+        """Enumerate the powers of the basic ``n``-cycle.
 
-    def get_valid_parameters(self) -> List[Dict]:
-        """Return valid parameters for cyclic groups."""
-        return [{"n": n} for n in [3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30]]
+        Element ``k`` is the ``k``-th power of ``(0 1 ... n-1)``. This ordering
+        is part of the public contract: published targets are indices into this
+        list.
 
-
-def main():
-    """Generate cyclic group datasets."""
-    import argparse
-    from pathlib import Path
-
-    parser = argparse.ArgumentParser(description="Generate cyclic group datasets")
-    parser.add_argument(
-        "--degrees",
-        type=int,
-        nargs="+",
-        default=[3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30],
-        help="Degrees to generate",
-    )
-    parser.add_argument(
-        "--output-dir",
-        type=str,
-        default="../datasets",
-        help="Output directory",
-    )
-    parser.add_argument(
-        "--num-train", type=int, default=100000, help="Number of training samples"
-    )
-    parser.add_argument(
-        "--num-test", type=int, default=20000, help="Number of test samples"
-    )
-    parser.add_argument("--seed", type=int, default=42, help="Random seed")
-
-    args = parser.parse_args()
-
-    generator = CyclicGroupGenerator(seed=args.seed)
-    output_base = Path(args.output_dir)
-
-    for n in args.degrees:
-        print(f"\n{'=' * 60}")
-        print(f"Generating C{n}")
-        print("=" * 60)
-
-        try:
-            output_dir = output_base / f"c{n}_data"
-            dataset_dict, metadata = generator.generate_dataset(
-                params={"n": n},
-                num_train_samples=args.num_train,
-                num_test_samples=args.num_test,
-                output_dir=output_dir,
-            )
-
-            print(f"✓ Successfully generated C{n}")
-
-        except Exception as e:
-            print(f"✗ Error generating C{n}: {e}")
-
-
-if __name__ == "__main__":
-    main()
+        Returns:
+            All ``n`` elements in one-line notation.
+        """
+        n = self.n
+        return [np.array([(i + k) % n for i in range(n)]) for k in range(n)]

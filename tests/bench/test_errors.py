@@ -1,7 +1,6 @@
-"""Tests for the exception hierarchy and group-closure enforcement."""
+"""Tests for the exception hierarchy."""
 
 import numpy as np
-import pytest
 
 from gdg.bench.errors import (
     GdgError,
@@ -12,38 +11,34 @@ from gdg.bench.errors import (
 )
 
 
-def test_all_errors_share_a_base():
+def test_all_errors_share_a_base() -> None:
     for cls in (UnknownGroupError, GroupNotClosedError, TaskFileError, RendererError):
         assert issubclass(cls, GdgError)
 
 
-def test_unknown_group_lists_suggestions():
+def test_unknown_group_lists_suggestions() -> None:
     err = UnknownGroupError("s55", suggestions=["s5", "s6"])
     assert "s55" in str(err)
     assert "s5" in str(err)
 
 
-def test_group_not_closed_names_the_offending_indices():
+def test_unknown_group_without_suggestions_is_still_readable() -> None:
+    assert "s55" in str(UnknownGroupError("s55"))
+
+
+def test_group_not_closed_names_the_offending_indices() -> None:
     err = GroupNotClosedError(group="fake", perm=np.array([9, 9, 9]), left_index=3, right_index=7)
     text = str(err)
     assert "fake" in text
-    assert "3" in text and "7" in text
+    assert "element 3" in text
+    assert "element 7" in text
+    assert "[9, 9, 9]" in text
 
 
-def test_find_permutation_index_raises_when_group_is_not_closed():
-    """A non-closed element set must fail loudly, not scan and then raise."""
-    from gdg.base_generator import BaseGroupGenerator
-
-    class NotClosed(BaseGroupGenerator):
-        def get_group_name(self) -> str:
-            return "fake"
-
-        def generate_group(self) -> list[np.ndarray]:
-            # Missing the products, so this set is not closed.
-            return [np.array([0, 1, 2]), np.array([1, 2, 0])]
-
-    gen = NotClosed()
-    gen.load_elements()
-    assert gen.find_permutation_index(np.array([1, 2, 0])) == 1
-    with pytest.raises(GroupNotClosedError):
-        gen.find_permutation_index(np.array([2, 0, 1]))
+def test_group_not_closed_without_indices_does_not_claim_a_composition() -> None:
+    """A direct lookup miss composed nothing; the message must not imply it did."""
+    text = str(GroupNotClosedError(group="fake", perm=np.array([9, 9, 9])))
+    assert "None" not in text
+    assert "composing" not in text
+    assert "fake" in text
+    assert "[9, 9, 9]" in text

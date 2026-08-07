@@ -34,10 +34,11 @@ class UnknownGroupError(GdgError):
 
 
 class GroupNotClosedError(GdgError):
-    """Raised when a composition escapes the enumerated element set.
+    """Raised when a permutation is absent from the enumerated element set.
 
     This signals a real defect in element enumeration, not a lookup miss to be
-    worked around.
+    worked around. When the permutation arose from composing two known elements,
+    both operand indices are recorded so the failure can be reproduced.
     """
 
     def __init__(
@@ -51,11 +52,18 @@ class GroupNotClosedError(GdgError):
         self.perm = perm
         self.left_index = left_index
         self.right_index = right_index
-        message = (
-            f"group {group!r} is not closed: composing element {left_index} with "
-            f"element {right_index} produced {perm.tolist()}, which is not in the "
-            f"enumerated element set"
-        )
+        listed = [int(x) for x in perm]
+        if left_index is None or right_index is None:
+            message = (
+                f"group {group!r} is not closed: permutation {listed} is not in the "
+                f"enumerated element set"
+            )
+        else:
+            message = (
+                f"group {group!r} is not closed: composing element {left_index} with "
+                f"element {right_index} produced {listed}, which is not in the "
+                f"enumerated element set"
+            )
         super().__init__(message)
 
 

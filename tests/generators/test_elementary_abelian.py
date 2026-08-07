@@ -4,6 +4,7 @@ Exhaustive tests for individual elementary abelian group datasets.
 """
 
 import pytest
+
 from ..test_base_individual import BaseIndividualGroupTest
 
 
@@ -36,7 +37,6 @@ class TestElementaryAbelianIndividual(BaseIndividualGroupTest):
 
     def test_prime_power_structure(self):
         """Test that elementary abelian groups have prime power orders."""
-        import math
 
         # Group degrees to prime factorization
         prime_powers = {
@@ -107,18 +107,14 @@ class TestElementaryAbelianIndividual(BaseIndividualGroupTest):
             for i in range(min(50, len(dataset))):
                 sample = dataset[i]
                 input_ids = [int(x) for x in sample["input_sequence"].split()]
-                if len(input_ids) == prime and all(
-                    x == input_ids[0] for x in input_ids
-                ):
+                if len(input_ids) == prime and all(x == input_ids[0] for x in input_ids):
                     # Element composed with itself p times
                     self_compositions.append((input_ids[0], int(sample["target"])))
 
             # Non-identity elements composed p times should give identity
             for elem, result in self_compositions[:5]:
                 if elem != 0:  # Non-identity
-                    assert result == 0, (
-                        f"Element {elem} to power {prime} should be identity"
-                    )
+                    assert result == 0, f"Element {elem} to power {prime} should be identity"
 
     def test_direct_product_structure(self):
         """Test that elementary abelian groups are direct products."""

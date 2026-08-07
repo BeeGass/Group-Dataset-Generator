@@ -1,23 +1,26 @@
-#!/usr/bin/env python3
-"""
-Generator for elementary abelian group datasets.
-"""
+"""Generator for elementary abelian groups Z_p^k."""
 
-import numpy as np
-from typing import List, Dict
 from itertools import product
 
-from ..base_generator import BaseGroupGenerator
+import numpy as np
+
+__all__ = ["ElementaryAbelianGroupGenerator"]
 
 
-class ElementaryAbelianGroupGenerator(BaseGroupGenerator):
-    """Generator for elementary abelian groups Z_p^k."""
+class ElementaryAbelianGroupGenerator:
+    """Enumerates the elementary abelian group Z_p^k."""
 
-    def get_group_name(self) -> str:
-        return "elementary_abelian"
+    def __init__(self, p: int, k: int) -> None:
+        """Initialise for the group ``Z_p^k``.
 
-    def generate_group(self, p: int, k: int) -> List[np.ndarray]:
-        """Generate elementary abelian group Z_p^k."""
+        Args:
+            p: Prime characteristic.
+            k: Rank, so the group has order ``p ** k``.
+
+        Raises:
+            ValueError: If ``p`` is not a prime of at least 2, or ``k`` is not
+                positive.
+        """
         if p < 2:
             raise ValueError(f"p must be at least 2, got {p}")
         if k < 1:
@@ -29,6 +32,25 @@ class ElementaryAbelianGroupGenerator(BaseGroupGenerator):
                 if p % i == 0:
                     raise ValueError(f"p must be prime, but {p} is not prime")
 
+        self.p = p
+        self.k = k
+
+    def get_group_name(self) -> str:
+        """Return the family name."""
+        return "elementary_abelian"
+
+    def generate_group(self) -> list[np.ndarray]:
+        """Enumerate Z_p^k as permutations on ``p ** k`` points.
+
+        Groups of order at most 16 are built by closing a generating set;
+        larger ones are built directly as the translations of ``Z_p^k``. Both
+        orderings are part of the public contract: published targets are
+        indices into this list.
+
+        Returns:
+            All ``p ** k`` elements in one-line notation.
+        """
+        p, k = self.p, self.k
         n = p**k  # Order of the group
 
         # For small groups, generate as cyclic product
@@ -46,9 +68,7 @@ class ElementaryAbelianGroupGenerator(BaseGroupGenerator):
                     for i in range(p):
                         for j in range(block_size):
                             src = block * block_size * p + i * block_size + j
-                            dst = (
-                                block * block_size * p + ((i + 1) % p) * block_size + j
-                            )
+                            dst = block * block_size * p + ((i + 1) % p) * block_size + j
                             perm[src] = dst
 
                 generators.append(perm)
@@ -89,85 +109,9 @@ class ElementaryAbelianGroupGenerator(BaseGroupGenerator):
                 for i in range(n):
                     source_tuple = idx_to_tuple[i]
                     # Add vec to source (mod p)
-                    target_tuple = tuple(
-                        (source_tuple[j] + vec[j]) % p for j in range(k)
-                    )
+                    target_tuple = tuple((source_tuple[j] + vec[j]) % p for j in range(k))
                     perm[i] = tuple_to_idx[target_tuple]
 
                 perms.append(perm)
 
         return perms
-
-    def get_valid_parameters(self) -> List[Dict]:
-        """Return valid parameters for elementary abelian groups."""
-        return [
-            {"p": 2, "k": 1},  # Z2
-            {"p": 2, "k": 2},  # Z2^2 (Klein four group)
-            {"p": 2, "k": 3},  # Z2^3
-            {"p": 2, "k": 4},  # Z2^4
-            {"p": 2, "k": 5},  # Z2^5
-            {"p": 3, "k": 1},  # Z3
-            {"p": 3, "k": 2},  # Z3^2
-            {"p": 3, "k": 3},  # Z3^3
-            {"p": 5, "k": 1},  # Z5
-            {"p": 5, "k": 2},  # Z5^2
-        ]
-
-
-def main():
-    """Generate elementary abelian group datasets."""
-    import argparse
-    from pathlib import Path
-
-    parser = argparse.ArgumentParser(
-        description="Generate elementary abelian group datasets"
-    )
-    parser.add_argument(
-        "--groups",
-        type=str,
-        nargs="+",
-        default=["2,1", "2,2", "2,3", "2,4", "2,5", "3,1", "3,2", "3,3", "5,1", "5,2"],
-        help="Groups to generate as p,k pairs (default: all standard ones)",
-    )
-    parser.add_argument(
-        "--output-dir",
-        type=str,
-        default="../datasets",
-        help="Output directory",
-    )
-    parser.add_argument(
-        "--num-train", type=int, default=100000, help="Number of training samples"
-    )
-    parser.add_argument(
-        "--num-test", type=int, default=20000, help="Number of test samples"
-    )
-    parser.add_argument("--seed", type=int, default=42, help="Random seed")
-
-    args = parser.parse_args()
-
-    generator = ElementaryAbelianGroupGenerator(seed=args.seed)
-    output_base = Path(args.output_dir)
-
-    for group_str in args.groups:
-        p, k = map(int, group_str.split(","))
-        print(f"\n{'=' * 60}")
-        print(f"Generating Z{p}^{k}")
-        print("=" * 60)
-
-        try:
-            output_dir = output_base / f"z{p}_{k}_data"
-            dataset_dict, metadata = generator.generate_dataset(
-                params={"p": p, "k": k},
-                num_train_samples=args.num_train,
-                num_test_samples=args.num_test,
-                output_dir=output_dir,
-            )
-
-            print(f"✓ Successfully generated Z{p}^{k}")
-
-        except Exception as e:
-            print(f"✗ Error generating Z{p}^{k}: {e}")
-
-
-if __name__ == "__main__":
-    main()

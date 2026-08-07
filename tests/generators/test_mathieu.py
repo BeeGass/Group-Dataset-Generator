@@ -4,6 +4,7 @@ Exhaustive tests for individual Mathieu group datasets (M11, M12).
 """
 
 import pytest
+
 from ..test_base_individual import BaseIndividualGroupTest
 
 
@@ -90,7 +91,7 @@ class TestMathieuIndividual(BaseIndividualGroupTest):
             12: 5,  # M12 is 5-transitive
         }
 
-        for degree, trans_level in transitivity.items():
+        for degree, _trans_level in transitivity.items():
             dataset = self.load_individual_dataset(degree)
 
             # High transitivity is a rare property
@@ -163,13 +164,12 @@ class TestMathieuIndividual(BaseIndividualGroupTest):
     def test_generator_correctness(self):
         """Test that the generators for M11 and M12 are correct."""
         import numpy as np
-        from gdg.generators.mathieu import MathieuGroupGenerator, _cycles_to_permutation
 
-        generator = MathieuGroupGenerator()
+        from gdg.generators.mathieu import MathieuGroupGenerator, _cycles_to_permutation
 
         # Test M11 generators
         gen_a_11 = _cycles_to_permutation([(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)], 11)
-        gen_b_11 = _cycles_to_permutation([(3, 7, 11, 8), (4, 10, 5, 6)], 11)
+        _gen_b_11 = _cycles_to_permutation([(3, 7, 11, 8), (4, 10, 5, 6)], 11)
 
         # gen_a should be an 11-cycle
         assert len(set(gen_a_11)) == 11
@@ -180,9 +180,7 @@ class TestMathieuIndividual(BaseIndividualGroupTest):
         assert current == 0
 
         # Test M12 generators
-        gen_a_12 = _cycles_to_permutation(
-            [(1, 12), (2, 11), (3, 10), (4, 9), (5, 8), (6, 7)], 12
-        )
+        gen_a_12 = _cycles_to_permutation([(1, 12), (2, 11), (3, 10), (4, 9), (5, 8), (6, 7)], 12)
         gen_b_12 = _cycles_to_permutation([(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)], 12)
 
         # gen_a should be an involution (order 2)
@@ -192,21 +190,20 @@ class TestMathieuIndividual(BaseIndividualGroupTest):
         assert gen_b_12[11] == 11
 
         # Generate the groups and check sizes
-        m11_perms = generator.generate_group(n=11)
+        m11_perms = MathieuGroupGenerator(n=11).generate_group()
         assert len(m11_perms) == 7920
 
-        m12_perms = generator.generate_group(n=12)
+        m12_perms = MathieuGroupGenerator(n=12).generate_group()
         assert len(m12_perms) == 95040
 
     def test_group_closure(self):
         """Test that the generated M12 group is closed under its own composition."""
         import numpy as np
+
         from gdg.generators.mathieu import MathieuGroupGenerator
 
-        generator = MathieuGroupGenerator(seed=42)
-
         # Generate M12
-        m12_perms = generator.generate_group(n=12)
+        m12_perms = MathieuGroupGenerator(n=12).generate_group()
         perm_to_idx = {tuple(p): i for i, p in enumerate(m12_perms)}
 
         print(f"\nGenerated {len(m12_perms)} elements (expected 95040)")
@@ -248,16 +245,17 @@ class TestMathieuIndividual(BaseIndividualGroupTest):
         )
 
     def test_composition_consistency(self):
-        """Test that composition in the generator is consistent with base class."""
+        """Test that the enumerated group is closed under the package convention."""
         import numpy as np
+
+        from gdg.bench.compose import compose_sequence
+        from gdg.bench.errors import GroupNotClosedError
+        from gdg.bench.table import build_index, find_index
         from gdg.generators.mathieu import MathieuGroupGenerator
 
-        generator = MathieuGroupGenerator(seed=42)
-
         # Generate M12
-        m12_perms = generator.generate_group(n=12)
-        generator._permutations = m12_perms
-        generator._perm_to_idx = {tuple(p): i for i, p in enumerate(m12_perms)}
+        m12_perms = MathieuGroupGenerator(n=12).generate_group()
+        index = build_index(m12_perms)
 
         # Test both composition conventions
         print("\nTesting composition conventions...")
@@ -266,7 +264,7 @@ class TestMathieuIndividual(BaseIndividualGroupTest):
         perm1 = m12_perms[0]  # identity
         perm2 = m12_perms[1]  # some other perm
 
-        # Method 1: perm1[perm2] (what base_generator uses)
+        # Method 1: perm1[perm2] (the gdg.bench.compose convention)
         result1 = perm1[perm2]
         print(f"perm1[perm2] = {result1}")
 
@@ -283,15 +281,15 @@ class TestMathieuIndividual(BaseIndividualGroupTest):
             perm1 = m12_perms[i]
             perm2 = m12_perms[j]
 
-            # Compute composition using base class method
-            result = generator._compute_composition(perm1, perm2)
+            # Compute composition using the package convention
+            result = compose_sequence([perm1, perm2], 12)
 
             # Verify result is in the group
             try:
-                idx = generator._find_permutation_index(result)
+                idx = find_index(index, result, "mathieu")
                 if k < 5:  # Only print first few
-                    print(f"Composition of perm[{i}] and perm[{j}] = perm[{idx}] ✓")
-            except ValueError:
+                    print(f"Composition of perm[{i}] and perm[{j}] = perm[{idx}]")
+            except GroupNotClosedError:
                 errors.append((i, j, perm1, perm2, result))
 
         if errors:
@@ -306,11 +304,6 @@ class TestMathieuIndividual(BaseIndividualGroupTest):
             # Try the other composition convention
             alt_result = np.array([perm2[perm1[i]] for i in range(12)])
             print(f"  alt_result (perm2[perm1]): {alt_result}")
-            if tuple(alt_result) in generator._perm_to_idx:
-                print(f"  ✓ Alternative composition IS in group!")
-                assert False, "Wrong composition convention in base_generator!"
-            else:
-                print(f"  ✗ Alternative composition also NOT in group")
-                assert False, (
-                    "Neither composition convention works - group may be incomplete"
-                )
+            if tuple(int(x) for x in alt_result) in index:
+                raise AssertionError("Wrong composition convention in gdg.bench.compose!")
+            raise AssertionError("Neither composition convention works - group may be incomplete")

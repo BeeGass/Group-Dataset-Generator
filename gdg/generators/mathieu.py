@@ -1,20 +1,25 @@
-#!/usr/bin/env python3
-"""
-Generator for Mathieu group datasets.
-"""
+"""Generator for the Mathieu groups M_n."""
 
-import argparse
 from collections import deque
-from pathlib import Path
 
 import numpy as np
 from tqdm import tqdm
 
-from ..base_generator import BaseGroupGenerator
+__all__ = ["MathieuGroupGenerator"]
+
+_GROUP_ORDERS = {11: 7920, 12: 95040, 22: 443520, 23: 10200960, 24: 244823040}
 
 
-def _cycles_to_permutation(cycles: list[tuple[int]], n: int) -> np.ndarray:
-    """Converts a list of cycles (1-indexed) to a 0-indexed permutation array."""
+def _cycles_to_permutation(cycles: list[tuple[int, ...]], n: int) -> np.ndarray:
+    """Convert a list of 1-indexed cycles to a 0-indexed permutation array.
+
+    Args:
+        cycles: Disjoint cycles, each a tuple of 1-indexed points.
+        n: Number of points the permutation acts on.
+
+    Returns:
+        The permutation in one-line notation.
+    """
     perm = np.arange(n)
     for cycle in cycles:
         cycle_0_indexed = [x - 1 for x in cycle]
@@ -23,22 +28,43 @@ def _cycles_to_permutation(cycles: list[tuple[int]], n: int) -> np.ndarray:
     return perm
 
 
-class MathieuGroupGenerator(BaseGroupGenerator):
-    """Generator for Mathieu groups M_n as permutations."""
+class MathieuGroupGenerator:
+    """Enumerates a Mathieu group M_n as permutations on ``n`` points."""
 
-    def get_group_name(self) -> str:
-        return "mathieu"
+    def __init__(self, n: int) -> None:
+        """Initialise for the Mathieu group M_n.
 
-    def generate_group(self, n: int) -> list[np.ndarray]:
+        Args:
+            n: Degree of the group, one of 11, 12, 22, 23, 24.
+
+        Raises:
+            ValueError: If ``n`` is not the degree of a Mathieu group.
         """
-        Generates the full permutation group for M_n.
-        """
-        if n not in [11, 12, 22, 23, 24]:
+        if n not in _GROUP_ORDERS:
             raise ValueError(
                 f"Mathieu group M_{n} is not defined. n must be in {{11, 12, 22, 23, 24}}."
             )
+        self.n = n
 
-        # Standard generators from ATLAS of Finite Groups and other sources, converted to 0-indexed permutations.
+    def get_group_name(self) -> str:
+        """Return the family name."""
+        return "mathieu"
+
+    def generate_group(self) -> list[np.ndarray]:
+        """Enumerate the full permutation group M_n.
+
+        Standard generators are taken from the ATLAS of Finite Groups. Element
+        ordering follows the breadth-first expansion of those generators and is
+        part of the public contract: published targets are indices into this
+        list.
+
+        Returns:
+            All elements of M_n in one-line notation.
+        """
+        n = self.n
+
+        # Standard generators from ATLAS of Finite Groups and other sources,
+        # converted to 0-indexed permutations.
         if n == 11:
             # Source: ATLAS of Finite Group Representations
             gen_a = _cycles_to_permutation([(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)], 11)
@@ -49,9 +75,7 @@ class MathieuGroupGenerator(BaseGroupGenerator):
             # These are the standard generators used by GAP
             gen_a = _cycles_to_permutation([(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)], 12)
             gen_b = _cycles_to_permutation([(3, 7, 11, 8), (4, 10, 5, 6)], 12)
-            gen_c = _cycles_to_permutation(
-                [(1, 12), (2, 11), (3, 6), (4, 8), (5, 9), (7, 10)], 12
-            )
+            gen_c = _cycles_to_permutation([(1, 12), (2, 11), (3, 6), (4, 8), (5, 9), (7, 10)], 12)
             perm_gens = [gen_a, gen_b, gen_c]
         elif n == 22:
             # Source: ATLAS of Finite Group Representations
@@ -176,25 +200,30 @@ class MathieuGroupGenerator(BaseGroupGenerator):
             perm_gens = [gen_a, gen_b]
 
         print(f"Expanding generators for M_{n} to full group...")
-        full_group = self._expand_generators_to_full_group(perm_gens, n)
-        return full_group
+        return self._expand_generators_to_full_group(perm_gens, n)
 
     def _expand_generators_to_full_group(
         self, perm_gens: list[np.ndarray], num_points: int
     ) -> list[np.ndarray]:
-        """Generates all elements of a group from a set of generators using an optimized BFS."""
-        group_orders = {11: 7920, 12: 95040, 22: 443520, 23: 10200960, 24: 244823040}
-        expected_order = group_orders.get(num_points)
+        """Close a generating set into the full group by breadth-first search.
 
-        if num_points >= 23:
+        Args:
+            perm_gens: Generating permutations.
+            num_points: Number of points the permutations act on.
+
+        Returns:
+            The enumerated elements in one-line notation.
+        """
+        expected_order = _GROUP_ORDERS.get(num_points)
+
+        if num_points >= 23 and expected_order is not None:
             print(f"\nWarning: M{num_points} has {expected_order:,} elements.")
             print(
-                f"This will require approximately {expected_order * num_points * 4 / 1024**3:.1f} GB of memory."
+                f"This will require approximately "
+                f"{expected_order * num_points * 4 / 1024**3:.1f} GB of memory."
             )
             if num_points == 24:
-                print(
-                    "Consider generating a smaller subset or using a streaming approach."
-                )
+                print("Consider generating a smaller subset or using a streaming approach.")
 
         identity_tuple = tuple(range(num_points))
         gen_tuples = [tuple(p) for p in perm_gens]
@@ -228,61 +257,6 @@ class MathieuGroupGenerator(BaseGroupGenerator):
 
         result = [np.array(perm, dtype=np.int32) for perm in group_elements_set]
         if expected_order and len(result) != expected_order:
-            print(
-                f"Warning: Generated {len(result)} elements, expected {expected_order}"
-            )
+            print(f"Warning: Generated {len(result)} elements, expected {expected_order}")
 
         return result
-
-    def get_valid_parameters(self) -> list[dict]:
-        """Return a list of valid parameter sets for Mathieu groups."""
-        return [{"n": 11}, {"n": 12}, {"n": 22}, {"n": 23}, {"n": 24}]
-
-
-def main():
-    parser = argparse.ArgumentParser(
-        description="Generate Mathieu group permutation datasets"
-    )
-    parser.add_argument(
-        "--groups",
-        type=int,
-        nargs="+",
-        default=[11, 12],
-        help="List of Mathieu groups to generate by degree n (e.g., 11 24)",
-    )
-    parser.add_argument(
-        "--output-dir",
-        type=str,
-        default="../datasets",
-        help="Output directory",
-    )
-    parser.add_argument(
-        "--num-train", type=int, default=10000, help="Number of training samples"
-    )
-    parser.add_argument(
-        "--num-test", type=int, default=2000, help="Number of test samples"
-    )
-    parser.add_argument("--seed", type=int, default=42, help="Random seed")
-    args = parser.parse_args()
-
-    generator = MathieuGroupGenerator(seed=args.seed)
-    output_base = Path(args.output_dir)
-
-    for n in args.groups:
-        try:
-            print(f"\n{'=' * 60}\nProcessing request for M_{n}\n{'=' * 60}")
-            params = {"n": n}
-            output_dir = output_base / f"m{n}_data"
-            generator.generate_dataset(
-                params=params,
-                num_train_samples=args.num_train,
-                num_test_samples=args.num_test,
-                output_dir=output_dir,
-            )
-            print(f"✓ Successfully processed M_{n}")
-        except Exception as e:
-            print(f"✗ An unexpected error occurred while generating M_{n}: {e}")
-
-
-if __name__ == "__main__":
-    main()

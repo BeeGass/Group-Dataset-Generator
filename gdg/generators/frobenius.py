@@ -1,25 +1,28 @@
-#!/usr/bin/env python3
-"""
-Generator for Frobenius group datasets.
+"""Generator for Frobenius groups.
 
-This script implements a general construction for a Frobenius group of order n = mk,
-where m is a prime number. The group is constructed as a semi-direct product of
-the cyclic group C_m and a subgroup of Aut(C_m) of order k. This is represented
-as a permutation group on m points.
+Implements a general construction for a Frobenius group of order ``n = mk``,
+where ``m`` is prime. The group is built as a semi-direct product of the cyclic
+group ``C_m`` and a subgroup of ``Aut(C_m)`` of order ``k``, represented as a
+permutation group on ``m`` points.
 """
 
-import argparse
 from collections import deque
-from pathlib import Path
 
 import numpy as np
 from tqdm import tqdm
 
-from ..base_generator import BaseGroupGenerator
+__all__ = ["FrobeniusGroupGenerator", "is_prime"]
 
 
-# --- Helper Functions ---
-def is_prime(n):
+def is_prime(n: int) -> bool:
+    """Return whether ``n`` is prime.
+
+    Args:
+        n: Integer to test.
+
+    Returns:
+        True if ``n`` is prime.
+    """
     if n <= 1:
         return False
     if n <= 3:
@@ -34,29 +37,47 @@ def is_prime(n):
     return True
 
 
-class FrobeniusGroupGenerator(BaseGroupGenerator):
-    """Generator for Frobenius groups of order n=mk as permutations on m points."""
+class FrobeniusGroupGenerator:
+    """Enumerates a Frobenius group of order ``n = mk`` on ``m`` points."""
+
+    def __init__(self, n: int) -> None:
+        """Initialise for order ``n``.
+
+        Args:
+            n: Order of the group. It must factor as ``mk`` with ``m`` prime and
+                ``k`` dividing ``m - 1``; this is checked in
+                :meth:`generate_group`, where the factors are computed.
+        """
+        self.n = n
 
     def get_group_name(self) -> str:
+        """Return the family name."""
         return "frobenius"
 
-    def generate_group(self, n: int) -> list[np.ndarray]:
+    def generate_group(self) -> list[np.ndarray]:
+        """Enumerate the Frobenius group ``C_m ⋊ C_k`` of order ``n``.
+
+        Element ordering follows the breadth-first expansion of the two
+        generators and is part of the public contract: published targets are
+        indices into this list.
+
+        Returns:
+            All ``n`` elements as permutations on ``m`` points.
+
+        Raises:
+            ValueError: If no standard Frobenius group of order ``n`` exists.
         """
-        Generates a Frobenius group of order n.
-        The group is constructed as C_m ⋊ C_k where n = mk, m is prime,
-        and k divides m-1. The permutation is on m points.
-        """
-        m, k = self._find_frobenius_factors(n)
-        if m is None:
+        n = self.n
+        factors = self._find_frobenius_factors(n)
+        if factors is None:
             raise ValueError(
                 f"Cannot construct a standard Frobenius group of order {n}. "
                 "Requires order n=mk where m is prime and k divides m-1."
             )
+        m, k = factors
 
         degree = m
-        print(
-            f"Constructing Frobenius group of order {n} (degree {m}) as C_{m} ⋊ C_{k}"
-        )
+        print(f"Constructing Frobenius group of order {n} (degree {m}) as C_{m} ⋊ C_{k}")
 
         # Generator 1: Translation x -> x + 1 (mod m)
         # This generates the Frobenius kernel K, isomorphic to C_m.
@@ -67,27 +88,39 @@ class FrobeniusGroupGenerator(BaseGroupGenerator):
         # We need to find an element 'a' of order k in the multiplicative group (Z/mZ)*.
         multiplicative_gen_val = self._find_multiplicative_generator(m, k)
 
-        multiplication_gen = np.array(
-            [(i * multiplicative_gen_val) % m for i in range(degree)]
-        )
+        multiplication_gen = np.array([(i * multiplicative_gen_val) % m for i in range(degree)])
 
         perm_gens = [translation_gen, multiplication_gen]
 
         print(f"Expanding generators for Frobenius group of order {n}...")
-        full_group = self._expand_generators_to_full_group(perm_gens, degree, n)
-        return full_group
+        return self._expand_generators_to_full_group(perm_gens, degree, n)
 
     def _find_frobenius_factors(self, n: int) -> tuple[int, int] | None:
-        """Finds factors m, k for a Frobenius group of order n=mk."""
+        """Find factors ``m, k`` for a Frobenius group of order ``n = mk``.
+
+        Args:
+            n: Order of the group.
+
+        Returns:
+            The pair ``(m, k)``, or None if no such factorization exists.
+        """
         for m in range(2, n):
             if n % m == 0 and is_prime(m):
                 k = n // m
                 if k > 0 and (m - 1) % k == 0:
                     return m, k
-        return None, None
+        return None
 
     def _find_multiplicative_generator(self, m: int, k: int) -> int:
-        """Finds an element of order k in the multiplicative group (Z/mZ)*."""
+        """Find an element of order ``k`` in the multiplicative group (Z/mZ)*.
+
+        Args:
+            m: Prime modulus.
+            k: Desired multiplicative order.
+
+        Returns:
+            An element of order ``k``.
+        """
         if k == 1:
             return 1
 
@@ -99,7 +132,18 @@ class FrobeniusGroupGenerator(BaseGroupGenerator):
         return pow(primitive_root, power, m)
 
     def _get_primitive_root(self, p: int) -> int:
-        """Finds a primitive root modulo a prime p."""
+        """Find a primitive root modulo a prime ``p``.
+
+        Args:
+            p: Prime modulus.
+
+        Returns:
+            The smallest primitive root modulo ``p``.
+
+        Raises:
+            ValueError: If ``p`` is not prime.
+            RuntimeError: If no primitive root is found.
+        """
         if not is_prime(p):
             raise ValueError("p must be a prime number.")
 
@@ -116,7 +160,15 @@ class FrobeniusGroupGenerator(BaseGroupGenerator):
                 return g
         raise RuntimeError(f"Could not find a primitive root for {p}")
 
-    def _get_prime_factors(self, num: int) -> set:
+    def _get_prime_factors(self, num: int) -> set[int]:
+        """Return the distinct prime factors of ``num``.
+
+        Args:
+            num: Integer to factor.
+
+        Returns:
+            The set of distinct primes dividing ``num``.
+        """
         factors = set()
         d = 2
         temp_num = num
@@ -133,6 +185,16 @@ class FrobeniusGroupGenerator(BaseGroupGenerator):
     def _expand_generators_to_full_group(
         self, perm_gens: list[np.ndarray], degree: int, expected_order: int
     ) -> list[np.ndarray]:
+        """Close a generating set into the full group by breadth-first search.
+
+        Args:
+            perm_gens: Generating permutations.
+            degree: Number of points the permutations act on.
+            expected_order: Order the expansion should reach.
+
+        Returns:
+            The enumerated elements in one-line notation.
+        """
         identity_tuple = tuple(range(degree))
         gen_tuples = [tuple(p) for p in perm_gens]
 
@@ -163,60 +225,3 @@ class FrobeniusGroupGenerator(BaseGroupGenerator):
             )
 
         return [np.array(p, dtype=np.int32) for p in group_elements_set]
-
-    def get_valid_parameters(self) -> list[dict]:
-        return [{"n": 20}, {"n": 21}, {"n": 42}, {"n": 55}, {"n": 56}]
-
-
-def main():
-    """Generate Frobenius group datasets."""
-
-    parser = argparse.ArgumentParser(description="Generate Frobenius group datasets")
-    parser.add_argument(
-        "--groups",
-        type=int,
-        nargs="+",
-        default=[20, 21],
-        help="Frobenius groups to generate (default: 20, 21)",
-    )
-    parser.add_argument(
-        "--output-dir",
-        type=str,
-        default="../datasets",
-        help="Output directory",
-    )
-    parser.add_argument(
-        "--num-train", type=int, default=80000, help="Number of training samples"
-    )
-    parser.add_argument(
-        "--num-test", type=int, default=20000, help="Number of test samples"
-    )
-    parser.add_argument("--seed", type=int, default=42, help="Random seed")
-
-    args = parser.parse_args()
-
-    generator = FrobeniusGroupGenerator(seed=args.seed)
-    output_base = Path(args.output_dir)
-
-    for n in args.groups:
-        print(f"\n{'=' * 60}")
-        print(f"Generating F{n}")
-        print("=" * 60)
-
-        try:
-            output_dir = output_base / f"f{n}_data"
-            dataset_dict, metadata = generator.generate_dataset(
-                params={"n": n},
-                num_train_samples=args.num_train,
-                num_test_samples=args.num_test,
-                output_dir=output_dir,
-            )
-
-            print(f"✓ Successfully generated F{n}")
-
-        except Exception as e:
-            print(f"✗ Error generating F{n}: {e}")
-
-
-if __name__ == "__main__":
-    main()

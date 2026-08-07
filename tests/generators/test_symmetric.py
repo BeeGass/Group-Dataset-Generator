@@ -4,6 +4,7 @@ Exhaustive tests for individual symmetric group datasets (S3-S9).
 """
 
 import pytest
+
 from ..test_base_individual import BaseIndividualGroupTest
 
 
@@ -118,12 +119,12 @@ class TestSymmetricIndividual(BaseIndividualGroupTest):
             for sample in identity_examples[:5]:
                 input_ids = [int(x) for x in sample["input_sequence"].split()]
                 target_id = int(sample["target"])
-                if len(input_ids) == 2:
-                    if input_ids[0] == 0:
-                        # 0 ∘ x = x
-                        assert target_id == input_ids[1], (
-                            f"Identity composition failed: 0 ∘ {input_ids[1]} should be {input_ids[1]}, got {target_id}"
-                        )
+                if len(input_ids) == 2 and input_ids[0] == 0:
+                    # 0 ∘ x = x
+                    assert target_id == input_ids[1], (
+                        f"Identity composition failed: 0 ∘ {input_ids[1]} "
+                        f"should be {input_ids[1]}, got {target_id}"
+                    )
 
     def test_sequence_length_scaling(self):
         """Test that larger groups have appropriate sequence length distributions."""
@@ -137,13 +138,9 @@ class TestSymmetricIndividual(BaseIndividualGroupTest):
                 lengths.append(dataset[i]["sequence_length"])
 
             # Should have both short and long sequences
-            assert (
-                min(lengths) <= 50
-            )  # We're sampling, so might not get the very shortest
+            assert min(lengths) <= 50  # We're sampling, so might not get the very shortest
             assert max(lengths) >= 500
 
             # Average length should be reasonable
             avg_length = sum(lengths) / len(lengths)
-            assert (
-                50 <= avg_length <= 600
-            )  # Datasets have uniform distribution from 3 to 1024
+            assert 50 <= avg_length <= 600  # Datasets have uniform distribution from 3 to 1024

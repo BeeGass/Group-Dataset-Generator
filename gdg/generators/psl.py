@@ -1,16 +1,11 @@
-#!/usr/bin/env python3
-"""
-Generator for PSL (Projective Special Linear) group datasets.
-"""
+"""Generator for PSL (Projective Special Linear) groups."""
+
+import itertools
+from collections import deque
 
 import numpy as np
-from typing import List, Dict
-from collections import deque
-import argparse
-from pathlib import Path
-import itertools
 
-from ..base_generator import BaseGroupGenerator
+__all__ = ["PSLGroupGenerator"]
 
 
 def is_prime(n):
@@ -224,15 +219,15 @@ class FieldElement:
 
 # --- Matrix Generator Functions ---
 def generate_psl2_matrices(p, n):
-    F = FiniteField(p, n)
-    order = F.q - 1
+    field = FiniteField(p, n)
+    order = field.q - 1
     gen_a = None
-    for i in range(1, F.q):
-        elem = FieldElement.from_integer(i, F)
-        if elem == F.zero:
+    for i in range(1, field.q):
+        elem = FieldElement.from_integer(i, field)
+        if elem == field.zero:
             continue
         powers = set()
-        current = F.one
+        current = field.one
         is_generator = True
         for _ in range(order):
             current *= elem
@@ -244,75 +239,104 @@ def generate_psl2_matrices(p, n):
             gen_a = elem
             break
     if gen_a is None:
-        gen_a = FieldElement([0, 1], F)  # Fallback
-    zero, one, neg_one = F.zero, F.one, F.zero - F.one
-    S = np.array([[zero, neg_one], [one, zero]], dtype=object)
-    T_a = np.array([[one, gen_a], [zero, one]], dtype=object)
-    return [S, T_a], F
+        gen_a = FieldElement([0, 1], field)  # Fallback
+    zero, one, neg_one = field.zero, field.one, field.zero - field.one
+    shift = np.array([[zero, neg_one], [one, zero]], dtype=object)
+    translation = np.array([[one, gen_a], [zero, one]], dtype=object)
+    return [shift, translation], field
 
 
 def generate_psl3_matrices(p, n):
-    F = FiniteField(p, n)
-    one, zero = F.one, F.zero
+    field = FiniteField(p, n)
+    one, zero = field.one, field.zero
     gens = {
         "E12(1)": [[one, one, zero], [zero, one, zero], [zero, zero, one]],
         "E21(1)": [[one, zero, zero], [one, one, zero], [zero, zero, one]],
         "E23(1)": [[one, zero, zero], [zero, one, one], [zero, zero, one]],
         "E32(1)": [[one, zero, zero], [zero, one, zero], [zero, one, one]],
     }
-    return [np.array(m, dtype=object) for m in gens.values()], F
+    return [np.array(m, dtype=object) for m in gens.values()], field
 
 
 # --- Main Generator Class ---
-class PSLGroupGenerator(BaseGroupGenerator):
-    """Generator for PSL(dim,q) groups as permutations."""
+class PSLGroupGenerator:
+    """Enumerates PSL(dim, p^n) as permutations of projective space points."""
+
+    def __init__(self, dim: int, p: int, n: int) -> None:
+        """Initialise for PSL(``dim``, ``p ** n``).
+
+        Args:
+            dim: Dimension of the linear group, either 2 or 3.
+            p: Prime characteristic of the field.
+            n: Degree of the field extension, so the field is ``F_(p^n)``.
+
+        Raises:
+            ValueError: If ``dim`` is neither 2 nor 3.
+        """
+        if dim not in (2, 3):
+            raise ValueError(f"PSL({dim},q) not implemented.")
+        self.dim = dim
+        self.p = p
+        self.n = n
 
     def get_group_name(self) -> str:
+        """Return the family name."""
         return "psl"
 
-    def generate_group(self, dim: int, p: int, n: int) -> list[np.ndarray]:
-        # Special case: PSL(3,2) ≅ PSL(2,7)
+    def generate_group(self) -> list[np.ndarray]:
+        """Enumerate PSL(dim, q) acting on the points of projective space.
+
+        Element ordering follows the breadth-first expansion of the matrix
+        generators and is part of the public contract: published targets are
+        indices into this list.
+
+        Returns:
+            All group elements in one-line notation.
+        """
+        dim, p, n = self.dim, self.p, self.n
+
+        # Special case: PSL(3,2) is isomorphic to PSL(2,7)
         if dim == 3 and p == 2 and n == 1:
             print("PSL(3,2) is isomorphic to PSL(2,7), generating PSL(2,7) instead")
-            return self.generate_group(dim=2, p=7, n=1)
+            return PSLGroupGenerator(dim=2, p=7, n=1).generate_group()
 
         if dim == 2:
-            matrix_gens, F = generate_psl2_matrices(p=p, n=n)
-        elif dim == 3:
-            matrix_gens, F = generate_psl3_matrices(p=p, n=n)
+            matrix_gens, field = generate_psl2_matrices(p=p, n=n)
         else:
-            raise ValueError(f"PSL({dim},q) not implemented.")
+            matrix_gens, field = generate_psl3_matrices(p=p, n=n)
 
         print("Finding points in projective space...")
-        points = self._get_projective_space_points(dim, F)
-        point_map = {tuple(p): i for i, p in enumerate(points)}
+        points = self._get_projective_space_points(dim, field)
+        point_map = {tuple(point): i for i, point in enumerate(points)}
 
         print("Converting matrix generators to permutation generators...")
-        perm_gens = self._convert_matrices_to_permutations(
-            matrix_gens, points, point_map, F
-        )
+        perm_gens = self._convert_matrices_to_permutations(matrix_gens, points, point_map, field)
 
         print("Expanding generators to full group...")
-        full_group = self._expand_generators_to_full_group(perm_gens, len(points))
-        return full_group
+        return self._expand_generators_to_full_group(perm_gens, len(points))
 
-    def _get_projective_space_points(
-        self, dim: int, F: FiniteField
-    ) -> list[np.ndarray]:
+    def _get_projective_space_points(self, dim: int, field: FiniteField) -> list[np.ndarray]:
+        """Enumerate one representative vector per projective point.
+
+        Args:
+            dim: Dimension of the ambient vector space.
+            field: The finite field to work over.
+
+        Returns:
+            Normalized representative vectors, one per projective point.
+        """
         points = []
         seen_lines = set()
 
         # Iterate through all vectors in F_q^dim
-        for vec_coords in itertools.product(range(F.q), repeat=dim):
+        for vec_coords in itertools.product(range(field.q), repeat=dim):
             if all(c == 0 for c in vec_coords):
                 continue
 
-            vec = np.array(
-                [FieldElement.from_integer(c, F) for c in vec_coords], dtype=object
-            )
+            vec = np.array([FieldElement.from_integer(c, field) for c in vec_coords], dtype=object)
 
             # Normalize to get a canonical representative for the line
-            first_nonzero_idx = next(i for i, x in enumerate(vec) if x != F.zero)
+            first_nonzero_idx = next(i for i, x in enumerate(vec) if x != field.zero)
             inv = vec[first_nonzero_idx].inverse()
             normalized_vec = np.array([v * inv for v in vec], dtype=object)
 
@@ -321,19 +345,31 @@ class PSLGroupGenerator(BaseGroupGenerator):
                 seen_lines.add(tuple(normalized_vec))
         return points
 
-    def _convert_matrices_to_permutations(self, matrix_gens, points, point_map, F):
+    def _convert_matrices_to_permutations(
+        self, matrix_gens, points, point_map, field
+    ) -> list[np.ndarray]:
+        """Convert matrix generators into permutations of the projective points.
+
+        Args:
+            matrix_gens: Generating matrices over the field.
+            points: Representative vectors from
+                :meth:`_get_projective_space_points`.
+            point_map: Lookup from representative vector to point index.
+            field: The finite field to work over.
+
+        Returns:
+            The generators as permutations in one-line notation.
+        """
         perm_gens = []
         num_points = len(points)
-        for M in matrix_gens:
+        for matrix in matrix_gens:
             perm = np.zeros(num_points, dtype=int)
             for i, point_vec in enumerate(points):
                 # Apply matrix to vector: Mv
-                new_vec = M @ point_vec
+                new_vec = matrix @ point_vec
 
                 # Normalize the resulting vector to find its point
-                first_nonzero_idx = next(
-                    j for j, x in enumerate(new_vec) if x != F.zero
-                )
+                first_nonzero_idx = next(j for j, x in enumerate(new_vec) if x != field.zero)
                 inv = new_vec[first_nonzero_idx].inverse()
                 normalized_new_vec = np.array([v * inv for v in new_vec], dtype=object)
 
@@ -343,7 +379,18 @@ class PSLGroupGenerator(BaseGroupGenerator):
             perm_gens.append(perm)
         return perm_gens
 
-    def _expand_generators_to_full_group(self, perm_gens, num_points):
+    def _expand_generators_to_full_group(
+        self, perm_gens: list[np.ndarray], num_points: int
+    ) -> list[np.ndarray]:
+        """Close a generating set into the full group by breadth-first search.
+
+        Args:
+            perm_gens: Generating permutations.
+            num_points: Number of projective points acted on.
+
+        Returns:
+            The enumerated elements in one-line notation.
+        """
         identity = np.arange(num_points)
         q = deque([identity])
         group_elements = {tuple(identity)}
@@ -358,67 +405,3 @@ class PSLGroupGenerator(BaseGroupGenerator):
                     q.append(new_perm)
 
         return [np.array(p) for p in group_elements]
-
-    def get_valid_parameters(self) -> list[dict]:
-        return [
-            {"dim": 2, "p": 3, "n": 1},
-            {"dim": 2, "p": 5, "n": 1},
-            {"dim": 3, "p": 2, "n": 1},
-        ]
-
-
-def main():
-    parser = argparse.ArgumentParser(
-        description="Generate PSL group permutation datasets"
-    )
-    parser.add_argument(
-        "--groups",
-        type=str,
-        nargs="+",
-        default=["2,3", "2,5", "3,2"],
-        help="Groups as dim,q pairs (e.g., 2,9)",
-    )
-    parser.add_argument(
-        "--output-dir",
-        type=str,
-        default="../datasets",
-        help="Output directory",
-    )
-    parser.add_argument(
-        "--num-train", type=int, default=10000, help="Number of training samples"
-    )
-    parser.add_argument(
-        "--num-test", type=int, default=2000, help="Number of test samples"
-    )
-    parser.add_argument("--seed", type=int, default=42, help="Random seed")
-    args = parser.parse_args()
-
-    generator = PSLGroupGenerator(seed=args.seed)
-    output_base = Path(args.output_dir)
-
-    for group_str in args.groups:
-        try:
-            dim, q = map(int, group_str.split(","))
-            print(f"\n{'=' * 60}\nProcessing request for PSL({dim},{q})\n{'=' * 60}")
-            p_n_pair = get_prime_power(q)
-            if not p_n_pair:
-                print(f"✗ Error: q={q} is not a valid prime power. Skipping.")
-                continue
-            p, n = p_n_pair
-            params = {"dim": dim, "p": p, "n": n}
-            output_dir = output_base / f"psl{dim}_{q}_data"
-            generator.generate_dataset(
-                params=params,
-                num_train_samples=args.num_train,
-                num_test_samples=args.num_test,
-                output_dir=output_dir,
-            )
-            print(f"✓ Successfully processed PSL({dim},{q})")
-        except Exception as e:
-            print(
-                f"✗ An unexpected error occurred while generating PSL({dim},{q}): {e}"
-            )
-
-
-if __name__ == "__main__":
-    main()

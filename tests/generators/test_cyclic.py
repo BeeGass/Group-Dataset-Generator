@@ -4,8 +4,8 @@ Exhaustive tests for individual cyclic group datasets (C3-C30).
 """
 
 import pytest
+
 from ..test_base_individual import BaseIndividualGroupTest
-import math
 
 
 class TestCyclicIndividual(BaseIndividualGroupTest):
@@ -57,7 +57,7 @@ class TestCyclicIndividual(BaseIndividualGroupTest):
                         commutative_pairs.append((a, b, sample["target"]))
 
             # In cyclic groups, composition is addition mod n
-            for a, b, target in commutative_pairs[:5]:
+            for a, b, _target in commutative_pairs[:5]:
                 expected = (a + b) % degree
                 target_id = int(sample["target"])
                 assert target_id == expected, (
@@ -130,9 +130,7 @@ class TestCyclicIndividual(BaseIndividualGroupTest):
                         f"Sample {i}: sum({input_seq}) mod {degree} = {expected}, got {target}"
                     )
 
-            assert len(errors) == 0, f"Composition errors in C{degree}:\n" + "\n".join(
-                errors[:10]
-            )
+            assert len(errors) == 0, f"Composition errors in C{degree}:\n" + "\n".join(errors[:10])
 
     def test_identity_element(self):
         """Test that 0 is the identity element in all cyclic groups."""
