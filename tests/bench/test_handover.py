@@ -1,0 +1,130 @@
+"""The handover pack must be present, documented, and never self-executing.
+
+Every artifact in ``scripts/hf_handover`` is *prepared* work: it describes
+changes to the published ``BeeGass/Group-Theory-Collection`` dataset that a
+human runs later, deliberately. Two of those changes are destructive and
+irreversible in practice, so the tests below treat "refuses to act by default"
+as a correctness property, not a nicety. ``test_scripts_dry_run_by_default``
+actually executes each script with no arguments and asserts it exits without
+reaching its ``hf`` calls.
+"""
+
+import stat
+import subprocess
+from pathlib import Path
+
+import pytest
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+PACK = _REPO_ROOT / "scripts" / "hf_handover"
+SCRIPTS = ["dedupe_tc0_nc1.sh", "delete_loading_script.sh"]
+
+# The four configs whose data does not match the group their name claims.
+DEFECTIVE_CONFIGS = ["psl2_4", "psl2_8", "psl2_9", "psl3_4"]
+
+
+def _card() -> str:
+    return (PACK / "dataset_card.md").read_text()
+
+
+def _unwrapped(path: Path) -> str:
+    """Collapse whitespace so prose assertions survive line wrapping."""
+    return " ".join(path.read_text().split())
+
+
+def test_pack_exists_with_all_artifacts() -> None:
+    for name in ["README.md", "dataset_card.md", *SCRIPTS]:
+        assert (PACK / name).exists(), name
+
+
+@pytest.mark.parametrize("name", SCRIPTS)
+def test_scripts_require_explicit_confirmation(name: str) -> None:
+    text = (PACK / name).read_text()
+    assert "set -euo pipefail" in text
+    assert "--confirm" in text, "must refuse to run without an explicit flag"
+    assert "--dry-run" in text or "dry_run" in text
+
+
+@pytest.mark.parametrize("name", SCRIPTS)
+def test_scripts_are_executable(name: str) -> None:
+    assert (PACK / name).stat().st_mode & stat.S_IXUSR
+
+
+@pytest.mark.parametrize("name", SCRIPTS)
+def test_scripts_dry_run_by_default(name: str) -> None:
+    """No arguments must mean no action: print the plan and exit 0."""
+    result = subprocess.run(
+        [str(PACK / name)], capture_output=True, text=True, timeout=30, check=False
+    )
+    assert result.returncode == 0, result.stderr
+    assert "DRY RUN" in result.stdout
+
+
+@pytest.mark.parametrize("name", SCRIPTS)
+def test_scripts_gate_every_hub_call_behind_the_guard(name: str) -> None:
+    """Every ``hf`` invocation must sit after the confirmation guard.
+
+    A dry run that still reached a delete would be worse than no guard at all,
+    because the printed reassurance would be false.
+    """
+    lines = (PACK / name).read_text().splitlines()
+    guard = next(i for i, line in enumerate(lines) if 'CONFIRM" -ne 1' in line)
+    hub_calls = [i for i, line in enumerate(lines) if line.strip().startswith("hf ")]
+    assert hub_calls, "script should actually do something once confirmed"
+    assert all(i > guard for i in hub_calls)
+
+
+def test_card_states_the_correct_convention() -> None:
+    # Unwrapped, so a line break cannot hide a banned phrase from the negatives.
+    text = _unwrapped(PACK / "dataset_card.md")
+    assert "last element listed acts on the point first" in text.lower()
+    assert "p₃ ∘ p₂ ∘ p₁" not in text
+    assert "right-to-left convention" not in text
+
+
+def test_card_documents_permutation_map_access() -> None:
+    text = _card()
+    assert "hf_hub_download" in text
+    assert "metadata.json" in text
+
+
+def test_card_uses_the_correct_class_counts() -> None:
+    text = _card()
+    assert "72" in text and "22" in text
+
+
+def test_card_drops_the_wrong_class_counts() -> None:
+    """58/36 was the headline figure; the enumerated tables always said 72/22."""
+    text = _card()
+    assert "58 solvable" not in text
+    assert "36 non-solvable" not in text
+    assert "- 58 Groups" not in text
+    assert "- 36 Groups" not in text
+
+
+def test_card_carries_the_psl_erratum() -> None:
+    text = _unwrapped(PACK / "dataset_card.md")
+    assert "Erratum" in text
+    for config in DEFECTIVE_CONFIGS:
+        assert config in text, config
+    # The operative instruction, not just the observation.
+    assert "exclude these four" in text.lower()
+
+
+def test_card_preserves_the_yaml_front_matter() -> None:
+    """The 94 ``configs:`` entries are what makes ``load_dataset`` work."""
+    text = _card()
+    assert text.startswith("---\n")
+    assert text.count("\n- config_name: ") == 94
+
+
+def test_readme_warns_about_the_documented_data_dir_pattern() -> None:
+    text = (PACK / "README.md").read_text()
+    assert "TC0" in text
+    assert "data_dir" in text
+
+
+def test_readme_records_that_nothing_was_run() -> None:
+    text = _unwrapped(PACK / "README.md")
+    assert "--confirm" in text
+    assert "Nothing here has been run." in text
