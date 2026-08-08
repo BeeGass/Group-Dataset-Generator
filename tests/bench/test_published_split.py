@@ -28,6 +28,12 @@ if TYPE_CHECKING:
     import pyarrow as pa
 
 REPO = "BeeGass/Group-Theory-Collection"
+# The v1 revision these regression tests are written against. Pinned on
+# purpose: without it, hf_hub_download follows the repo HEAD, so the moment a
+# v2 is uploaded every test in this module silently swaps its ground truth to
+# the artifact it is supposed to be checking the code against. Bump this only
+# together with a deliberate re-baselining of the expectations below.
+REVISION = "878908af8299019d3fe0a2cc180af576e011f465"
 ROWS = 300
 
 pytestmark = [pytest.mark.network, pytest.mark.slow]
@@ -63,11 +69,16 @@ def _published(group: str) -> tuple[PublishedMetadata, pa.Table]:
     import pyarrow as pa
     from huggingface_hub import hf_hub_download
 
-    meta_path = hf_hub_download(REPO, f"data/{group}/metadata.json", repo_type="dataset")
+    meta_path = hf_hub_download(
+        REPO, f"data/{group}/metadata.json", repo_type="dataset", revision=REVISION
+    )
     metadata: PublishedMetadata = json.loads(Path(meta_path).read_text(encoding="utf-8"))
 
     arrow_path = hf_hub_download(
-        REPO, f"data/{group}/test/data-00000-of-00001.arrow", repo_type="dataset"
+        REPO,
+        f"data/{group}/test/data-00000-of-00001.arrow",
+        repo_type="dataset",
+        revision=REVISION,
     )
     with pa.memory_map(arrow_path, "rb") as source:
         try:

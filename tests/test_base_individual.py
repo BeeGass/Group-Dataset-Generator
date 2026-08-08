@@ -61,6 +61,10 @@ class BaseIndividualGroupTest:
 
         cls.USE_LOCAL = cls.LOCAL_DATA_DIR is not None and any(cls.LOCAL_DATA_DIR.iterdir())
         cls.REPO_ID = "BeeGass/Group-Theory-Collection"
+        # v1 revision pin: these suites validate the published v1 artifact.
+        # Without it every load follows the repo HEAD, so uploading v2 would
+        # silently swap the data under tests written against v1.
+        cls.REVISION = "878908af8299019d3fe0a2cc180af576e011f465"
 
     def get_dataset_name(self, degree):
         """Get the dataset name for a specific degree."""
@@ -110,7 +114,9 @@ class BaseIndividualGroupTest:
             return dataset_dict[split]
 
         # Load from HuggingFace
-        return load_dataset(self.REPO_ID, data_dir=f"data/{dataset_name}", split=split)
+        return load_dataset(
+            self.REPO_ID, data_dir=f"data/{dataset_name}", split=split, revision=self.REVISION
+        )
 
     def filter_by_length(self, dataset, min_len=None, max_len=None):
         """Filter dataset by sequence length."""
@@ -441,7 +447,10 @@ class BaseIndividualGroupTest:
         for degree in self.GROUP_CONFIG["degrees"][:2]:
             name = self.get_dataset_name(degree)
             meta_path = hf_hub_download(
-                self.REPO_ID, f"data/{name}/metadata.json", repo_type="dataset"
+                self.REPO_ID,
+                f"data/{name}/metadata.json",
+                repo_type="dataset",
+                revision=self.REVISION,
             )
             with open(meta_path) as handle:
                 metadata = json.load(handle)

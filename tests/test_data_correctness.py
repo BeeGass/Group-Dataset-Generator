@@ -34,6 +34,10 @@ class TestDataCorrectness:
 
         cls.USE_LOCAL = cls.LOCAL_DATA_DIR is not None and any(cls.LOCAL_DATA_DIR.iterdir())
         cls.REPO_ID = "BeeGass/Group-Theory-Collection"
+        # v1 revision pin: these suites validate the published v1 artifact.
+        # Without it every load follows the repo HEAD, so uploading v2 would
+        # silently swap the data under tests written against v1.
+        cls.REVISION = "878908af8299019d3fe0a2cc180af576e011f465"
 
     def load_dataset_with_metadata(self, dataset_name: str):
         """Load dataset and its metadata (permutation mappings)."""
@@ -60,8 +64,12 @@ class TestDataCorrectness:
             return dataset_dict["train"], dataset_dict["test"], metadata
 
         # Load from HuggingFace
-        train_dataset = load_dataset(self.REPO_ID, name=dataset_name, split="train")
-        test_dataset = load_dataset(self.REPO_ID, name=dataset_name, split="test")
+        train_dataset = load_dataset(
+            self.REPO_ID, name=dataset_name, split="train", revision=self.REVISION
+        )
+        test_dataset = load_dataset(
+            self.REPO_ID, name=dataset_name, split="test", revision=self.REVISION
+        )
 
         # For HF datasets, we'll reconstruct permutations from the data
         return train_dataset, test_dataset, None

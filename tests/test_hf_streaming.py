@@ -17,6 +17,10 @@ class TestHuggingFaceStreaming:
     """Test streaming individual datasets from HuggingFace."""
 
     REPO_ID = "BeeGass/Group-Theory-Collection"
+    # v1 revision pin: this suite validates the published v1 artifact.
+    # Without it every load follows the repo HEAD, so uploading v2 would
+    # silently swap the data under tests written against v1.
+    REVISION = "878908af8299019d3fe0a2cc180af576e011f465"
 
     # Sample of datasets to test (one from each complexity class)
     TC0_EXAMPLES = [
@@ -45,7 +49,13 @@ class TestHuggingFaceStreaming:
         # Load dataset in streaming mode
         # Try loading with data_dir approach since configs might be misconfigured
         try:
-            dataset = load_dataset(self.REPO_ID, name=dataset_name, split="train", streaming=True)
+            dataset = load_dataset(
+                self.REPO_ID,
+                name=dataset_name,
+                split="train",
+                streaming=True,
+                revision=self.REVISION,
+            )
         except Exception:
             # Fallback to data_dir if name-based loading fails
             print(f"Warning: Loading with name='{dataset_name}' failed, trying data_dir approach")
@@ -54,6 +64,7 @@ class TestHuggingFaceStreaming:
                 data_dir=f"data/{dataset_name}",
                 split="train",
                 streaming=True,
+                revision=self.REVISION,
             )
 
         # Take first few examples
@@ -80,9 +91,17 @@ class TestHuggingFaceStreaming:
         """Test streaming with manual length filtering."""
         # Load S5 dataset in streaming mode
         try:
-            dataset = load_dataset(self.REPO_ID, name="s5", split="train", streaming=True)
+            dataset = load_dataset(
+                self.REPO_ID, name="s5", split="train", streaming=True, revision=self.REVISION
+            )
         except Exception:
-            dataset = load_dataset(self.REPO_ID, data_dir="data/s5", split="train", streaming=True)
+            dataset = load_dataset(
+                self.REPO_ID,
+                data_dir="data/s5",
+                split="train",
+                streaming=True,
+                revision=self.REVISION,
+            )
 
         # Filter for short sequences
         short_sequences = dataset.filter(lambda x: x["sequence_length"] <= 32)
@@ -97,7 +116,9 @@ class TestHuggingFaceStreaming:
     def test_streaming_from_complexity_dirs(self):
         """Test streaming from TC0 and NC1 datasets."""
         # Test TC0 dataset (c5 is a TC^0 group)
-        tc0_dataset = load_dataset(self.REPO_ID, name="c5", split="train", streaming=True)
+        tc0_dataset = load_dataset(
+            self.REPO_ID, name="c5", split="train", streaming=True, revision=self.REVISION
+        )
 
         tc0_examples = list(tc0_dataset.take(3))
         if len(tc0_examples) == 0:
@@ -105,7 +126,9 @@ class TestHuggingFaceStreaming:
         assert all(ex["group_order"] == 5 for ex in tc0_examples)
 
         # Test NC1 dataset (a5 is an NC^1 group)
-        nc1_dataset = load_dataset(self.REPO_ID, name="a5", split="train", streaming=True)
+        nc1_dataset = load_dataset(
+            self.REPO_ID, name="a5", split="train", streaming=True, revision=self.REVISION
+        )
 
         nc1_examples = list(nc1_dataset.take(3))
         if len(nc1_examples) == 0:
@@ -122,6 +145,7 @@ class TestHuggingFaceStreaming:
             name="s7",  # S7 has order 5040, should be large
             split="train",
             streaming=True,
+            revision=self.REVISION,
         )
 
         # Take only first 100 examples
@@ -139,7 +163,9 @@ class TestHuggingFaceStreaming:
     @pytest.mark.parametrize("split", ["train", "test"])
     def test_both_splits_available(self, split):
         """Test that both train and test splits are available."""
-        dataset = load_dataset(self.REPO_ID, name="s4", split=split, streaming=True)
+        dataset = load_dataset(
+            self.REPO_ID, name="s4", split=split, streaming=True, revision=self.REVISION
+        )
 
         # Take one example to verify split exists
         examples = list(dataset.take(1))
