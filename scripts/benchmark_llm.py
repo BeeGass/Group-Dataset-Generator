@@ -85,6 +85,23 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--model", required=True, help="model name as the endpoint knows it")
     parser.add_argument(
+        "--family",
+        default="group",
+        help="'group' (default) or a gdg.problems family: imm, dgc, reach, cvp, bfvp",
+    )
+    parser.add_argument(
+        "--sizes",
+        default="",
+        help="comma-separated primary sizes for a problem family (family mode's --lengths)",
+    )
+    parser.add_argument(
+        "--knob",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="family knob, repeatable, e.g. --knob query=positive --knob d=3",
+    )
+    parser.add_argument(
         "--base-url", required=True, help="OpenAI-compatible base URL ending in /v1"
     )
     parser.add_argument(
@@ -163,22 +180,59 @@ def _complete(
     raise AssertionError("unreachable")
 
 
+def _group_item(args, name, spec, manifest, renderer, task):
+    """Work item for the group family: (cell key, prompt, scorer)."""
+
+    def scorer(text: str) -> tuple[object, bool, bool]:
+        span = extract_answer_span(text, args.renderer)
+        predicted = renderer.parse_answer(span, spec, manifest.elements)
+        return predicted, predicted == task.target, predicted is not None
+
+    return (f"{name}/len{task.length}", task.prompt, scorer)
+
+
+def _family_item(family, task):
+    """Work item for a gdg.problems family: (cell key, prompt, scorer)."""
+    reference = family.parse_answer(task.answer)
+
+    def scorer(text: str) -> tuple[object, bool, bool]:
+        predicted = family.parse_answer(text)
+        return predicted, predicted is not None and predicted == reference, predicted is not None
+
+    return (f"{family.name}/len{task.size}", task.prompt, scorer)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
-    group_names = [g.strip() for g in args.groups.split(",") if g.strip()]
-    lengths = tuple(int(x) for x in args.lengths.split(","))
+    if args.family == "group":
+        group_names = [g.strip() for g in args.groups.split(",") if g.strip()]
+        lengths = tuple(int(x) for x in args.lengths.split(","))
+        work = []  # (cell name, prompt, scorer) triples
+        for name in group_names:
+            spec = registry.get(name)
+            manifest, tasks = generate_tasks(spec, lengths, args.n, args.seed, args.renderer)
+            renderer = get_renderer(manifest.renderer)
+            for task in tasks:
+                work.append(_group_item(args, name, spec, manifest, renderer, task))
+        row_names = group_names
+        class_of = {name: ("tc0" if registry.get(name).solvable else "nc1") for name in group_names}
+    else:
+        from gdg.problems import get_family
 
-    work = []  # (group, spec, manifest, renderer, task)
-    for name in group_names:
-        spec = registry.get(name)
-        manifest, tasks = generate_tasks(spec, lengths, args.n, args.seed, args.renderer)
-        renderer = get_renderer(manifest.renderer)
-        work.extend((name, spec, manifest, renderer, task) for task in tasks)
+        family = get_family(args.family)
+        knobs = dict(family.default_knobs())
+        for assignment in args.knob:
+            key, _, value = assignment.partition("=")
+            knobs[key] = int(value) if value.lstrip("-").isdigit() else value
+        lengths = tuple(int(x) for x in (args.sizes or args.lengths).split(","))
+        tasks = family.generate(list(lengths), args.n, args.seed, knobs)
+        work = [_family_item(family, task) for task in tasks]
+        row_names = [args.family]
+        class_of = {args.family: family.class_label(knobs)}
 
     if args.dry_run:
-        print(work[0][4].prompt)
-        shape = f"{len(group_names)} groups x {len(lengths)} lengths x {args.n} tasks"
-        print(f"\n{len(work)} calls: {shape}")
+        print(work[0][1])
+        print(f"\n{len(work)} calls")
         return 0
 
     session = requests.Session()
@@ -188,17 +242,15 @@ def main(argv: list[str] | None = None) -> int:
 
     def run_one(item: tuple) -> None:
         nonlocal done
-        name, spec, manifest, renderer, task = item
-        record: dict[str, object] = {"group": name, "length": task.length, "task_id": task.id}
+        cell, prompt, scorer = item
+        record: dict[str, object] = {"cell": cell}
         try:
-            text, tokens = _complete(session, args, task.prompt)
-            span = extract_answer_span(text, args.renderer)
-            predicted = renderer.parse_answer(span, spec, manifest.elements)
+            text, tokens = _complete(session, args, prompt)
+            predicted, correct, parsed = scorer(text)
             record.update(
                 predicted=predicted,
-                target=task.target,
-                correct=bool(predicted == task.target),
-                parsed=predicted is not None,
+                correct=bool(correct),
+                parsed=bool(parsed),
                 tokens=tokens,
                 # The receipt: what the model actually said, so any score in a
                 # published leaderboard can be audited from the results file.
@@ -207,7 +259,6 @@ def main(argv: list[str] | None = None) -> int:
         except RuntimeError as exc:
             record.update(
                 predicted=None,
-                target=task.target,
                 correct=False,
                 parsed=False,
                 api_error=str(exc)[:300],
@@ -224,25 +275,27 @@ def main(argv: list[str] | None = None) -> int:
         list(pool.map(run_one, work))
     elapsed = time.time() - started
 
-    cells: dict[tuple[str, int], list[dict[str, object]]] = {}
+    per_cell_rows: dict[str, list[dict[str, object]]] = {}
     for record in records:
-        cells.setdefault((str(record["group"]), int(record["length"])), []).append(record)  # type: ignore[arg-type]
+        per_cell_rows.setdefault(str(record["cell"]), []).append(record)
     per_cell = {
-        f"{group}/len{length}": sum(bool(r["correct"]) for r in rows) / len(rows)
-        for (group, length), rows in sorted(cells.items())
+        cell: sum(bool(r["correct"]) for r in rows) / len(rows)
+        for cell, rows in sorted(per_cell_rows.items())
     }
-    solvable = {name: registry.get(name).solvable for name in group_names}
 
     def mean(values: list[float]) -> float:
         return sum(values) / len(values) if values else float("nan")
 
-    tc0 = mean([acc for key, acc in per_cell.items() if solvable[key.split("/")[0]]])
-    nc1 = mean([acc for key, acc in per_cell.items() if not solvable[key.split("/")[0]]])
+    def class_mean(label: str) -> float:
+        return mean([acc for key, acc in per_cell.items() if class_of[key.split("/")[0]] == label])
+
+    labels = sorted(set(class_of.values()))
     summary = {
         "model": args.model,
         "base_url": args.base_url,
         "protocol": {
-            "groups": group_names,
+            "family": args.family,
+            "groups": row_names,
             "lengths": list(lengths),
             "n": args.n,
             "seed": args.seed,
@@ -251,9 +304,11 @@ def main(argv: list[str] | None = None) -> int:
             "max_tokens": args.max_tokens,
             "system": args.system,
         },
+        "class_of": class_of,
         "score": mean(list(per_cell.values())),
-        "score_tc0": tc0,
-        "score_nc1": nc1,
+        "score_tc0": class_mean("tc0"),
+        "score_nc1": class_mean("nc1"),
+        "score_by_class": {label: class_mean(label) for label in labels},
         "per_cell": per_cell,
         "parse_failures": sum(not r["parsed"] for r in records),
         "api_errors": sum("api_error" in r for r in records),
@@ -268,17 +323,18 @@ def main(argv: list[str] | None = None) -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({"summary": summary, "records": records}, indent=1) + "\n")
 
+    by_class = " | ".join(f"{label} {summary['score_by_class'][label]:.3f}" for label in labels)
     print(f"\nmodel: {args.model}")
     print(
-        f"score {summary['score']:.3f} | tc0 {tc0:.3f} | nc1 {nc1:.3f} | "
+        f"score {summary['score']:.3f} | {by_class} | "
         f"parse-fail {summary['parse_failures']} | api-err {summary['api_errors']} | {elapsed:.0f}s"
     )
-    header = "| group | " + " | ".join(f"len {length}" for length in lengths) + " |"
+    header = "| cell | " + " | ".join(f"len {length}" for length in lengths) + " |"
     print(header)
     print("|" + "---|" * (len(lengths) + 1))
-    for name in group_names:
-        row = [f"{per_cell[f'{name}/len{length}']:.2f}" for length in lengths]
-        print(f"| {name} ({'TC0' if solvable[name] else 'NC1'}) | " + " | ".join(row) + " |")
+    for name in row_names:
+        row = [f"{per_cell.get(f'{name}/len{length}', float('nan')):.2f}" for length in lengths]
+        print(f"| {name} ({class_of[name]}) | " + " | ".join(row) + " |")
     print(f"\nwrote {out}")
     return 0
 
