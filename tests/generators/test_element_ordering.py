@@ -20,8 +20,8 @@ The encoding matches what `gdg/bench/groups.py` computes:
 
 where `table` is the element list as `list[list[int]]` in index order.
 
-All eight PSL entries below exist for one specific reason: to guard the
-`if n == 1:` branch in `generate_psl2_matrices` and `generate_psl3_matrices`.
+The eight prime-`q` PSL entries below exist for one specific reason: to guard
+the `if n == 1:` branch in `generate_psl2_matrices` and `generate_psl3_matrices`.
 Those two functions carry a corrected transvection generating set for `n > 1`
 and today's original generating set for `n == 1`, and the split is deliberate --
 `n == 1` is the ordering that published targets for every prime-`q` PSL group
@@ -34,6 +34,14 @@ That was verified by mutation, not assumed: forcing the `n > 1` branch to run
 for `n == 1` fails psl2_3, psl2_5, psl2_7, psl2_11, psl3_2, psl3_3 and psl3_5,
 and leaves f20, f21 and m11 passing. psl2_2 is the one exception and the note on
 its entry explains why.
+
+The four prime-power PSL entries (psl2_4, psl2_8, psl2_9, psl3_4) guard the
+other branch, and only that branch: the mutation above does not touch them.
+Reversing the `nonzero` coefficient list in the `n > 1` path -- a change that
+leaves every group order intact and so slips past
+tests/generators/test_psl_orders.py -- fails all four and leaves the eight
+prime-`q` entries passing. Read their per-entry notes before acting on a
+failure: they are pinned differently from everything else here.
 """
 
 import hashlib
@@ -47,15 +55,22 @@ from gdg.generators.psl import PSLGroupGenerator
 
 # (name, factory, expected sha256 of the element table, group order, degree)
 #
-# Every hash here was derived by building the group at HEAD and then confirming
-# the element list matches the published `data/<name>/metadata.json`
-# `permutation_map` element-for-element, so each one pins the *published*
-# ordering rather than merely whatever the code happened to produce.
+# Two derivation rules are in play here, and which one an entry was pinned under
+# decides what a failure on it means.
 #
-# m12 is omitted only because it is large and covers no code path the others
-# miss. psl2_4, psl2_8, psl2_9 and psl3_4 are omitted on purpose: they are the
-# `n > 1` groups whose v1 ordering was built from a defective generating set, so
-# there is no published ordering worth pinning until they are regenerated.
+# PUBLISHED-VERIFIED -- every entry except the four named below. Derived by
+# building the group at HEAD and then confirming the element list matches the
+# published `data/<name>/metadata.json` `permutation_map` element-for-element,
+# so the hash pins the *published* ordering rather than merely whatever the code
+# happened to produce. A failure means published targets are now wrong.
+#
+# CURRENT-BEHAVIOUR-ONLY -- psl2_4, psl2_8, psl2_9 and psl3_4. Task 5 corrected
+# their generating set, so their v1 published data is void by design and
+# checking these four against it would fail, correctly. Their hashes were
+# derived from HEAD alone and pin nothing but today's ordering. Each entry
+# repeats this. Do not read a failure on one of them as "the published map was
+# right" -- there is no published map for them worth reconciling with until they
+# are regenerated.
 CASES = [
     (
         "f20",
@@ -78,14 +93,28 @@ CASES = [
         7920,
         11,
     ),
+    # 95040 elements, about 0.4s to build, so size was never a reason to leave
+    # it out. 120000 published m12 rows are indices into this ordering and
+    # nothing else in the suite guards it: m12 appears in no parametrize list in
+    # tests/bench/test_published_split.py either. Verified by mutation, not
+    # assumed: swapping the order of gen_b and gen_c in MathieuGroupGenerator --
+    # still M12, still 95040 elements, just a different insertion sequence --
+    # fails this entry and no other.
+    (
+        "m12",
+        lambda: MathieuGroupGenerator(n=12),
+        "39169e8d571c73a330ec50d119f6682c1c1fcedc6028bbf3ecd9d9038bb8d83e",
+        95040,
+        12,
+    ),
     # Caveat, measured rather than assumed: this entry pins psl2_2's element
     # set but NOT its ordering. With 6 elements of degree 3 the CPython set
     # lands in a 32-slot table with no collisions, so iteration order is
     # hash(tuple) & 31 and is independent of insertion order -- inserting these
     # 6 tuples in 200 different orders yields one single iteration order. Under
-    # the branch-collapse mutation every other PSL entry below changes hash and
-    # this one does not. Keep it (it still catches any change to the element
-    # set) but do not count it as cover for the n == 1 branch at q = 2.
+    # the branch-collapse mutation every other prime-`q` PSL entry below changes
+    # hash and this one does not. Keep it (it still catches any change to the
+    # element set) but do not count it as cover for the n == 1 branch at q = 2.
     (
         "psl2_2",
         lambda: PSLGroupGenerator(dim=2, p=2, n=1),
@@ -100,6 +129,17 @@ CASES = [
         12,
         4,
     ),
+    # CURRENT-BEHAVIOUR-ONLY, not published-verified: psl2_4's v1 ordering came
+    # from the defective pre-Task-5 generating set that closed up at 10 elements
+    # instead of 60, so the published permutation_map is void and this hash
+    # pins today's `n > 1` ordering alone.
+    (
+        "psl2_4",
+        lambda: PSLGroupGenerator(dim=2, p=2, n=2),
+        "1bb6d63444512588a62bbcca40c5b02b6592e1b26d618b1dfd3e888e6cba0b0a",
+        60,
+        5,
+    ),
     (
         "psl2_5",
         lambda: PSLGroupGenerator(dim=2, p=5, n=1),
@@ -113,6 +153,26 @@ CASES = [
         "b9d2d22b37c88054436758276f6790b0e24808765171b81a6a78611a61b04de6",
         168,
         8,
+    ),
+    # CURRENT-BEHAVIOUR-ONLY, not published-verified: psl2_8 closed up at 18
+    # elements instead of 504 before Task 5, so its published permutation_map is
+    # void and this hash pins today's `n > 1` ordering alone.
+    (
+        "psl2_8",
+        lambda: PSLGroupGenerator(dim=2, p=2, n=3),
+        "6fedbed1f382df2ece270248b4e66d9f218622015008ab2edb7643a1694b2cb4",
+        504,
+        9,
+    ),
+    # CURRENT-BEHAVIOUR-ONLY, not published-verified: psl2_9 closed up at 60
+    # elements instead of 360 before Task 5, so its published permutation_map is
+    # void and this hash pins today's `n > 1` ordering alone.
+    (
+        "psl2_9",
+        lambda: PSLGroupGenerator(dim=2, p=3, n=2),
+        "d4116985c07e322d5e68248be1c4a7389b25fb37582fa117e970a437f8591b00",
+        360,
+        10,
     ),
     (
         "psl2_11",
@@ -138,6 +198,17 @@ CASES = [
         "7e70da5ce1f85cee5d0df464e5efedd9c21adb3c44150f3c130ef271f6e96fec",
         5616,
         13,
+    ),
+    # CURRENT-BEHAVIOUR-ONLY, not published-verified: psl3_4 closed up at
+    # exactly |PSL(3,2)| = 168 elements instead of 20160 before Task 5 -- the
+    # largest data change in the branch -- so its published permutation_map is
+    # void and this hash pins today's `n > 1` ordering alone.
+    (
+        "psl3_4",
+        lambda: PSLGroupGenerator(dim=3, p=2, n=2),
+        "4123f0f87cefb77bd8431cb28b6bcb79bdbf6f1fa559a5b48b52cc33df5a0c1f",
+        20160,
+        21,
     ),
     # 372000 elements, about 3s to build. Deliberately not marked slow: this is
     # the only guard on generate_psl3_matrices' n == 1 branch for q > 2, and a
