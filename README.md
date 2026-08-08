@@ -11,7 +11,11 @@ This project generates datasets for studying the computational boundaries betwee
 
 ### Dataset Composition: 94 Groups Across 10 Families
 
-**TC⁰ (Solvable) - 58 Groups:**
+**TC⁰ (Solvable) - 72 Groups:**
+
+> The split is 72 solvable / 22 non-solvable. Earlier revisions of this file
+> said 58 / 36, which contradicted both the enumerated lists below and the code.
+
 - **Symmetric Groups**: $S_3$, $S_4$
 - **Alternating Groups**: $A_3$, $A_4$
 - **Cyclic Groups**: $C_2$ through $C_{30}$ (29 groups)
@@ -22,7 +26,7 @@ This project generates datasets for studying the computational boundaries betwee
 - **Frobenius Groups**: $F_{20}$, $F_{21}$
 - **Projective Special Linear**: $\text{PSL}(2,2)$, $\text{PSL}(2,3)$
 
-**NC¹ (Non-Solvable) - 36 Groups:**
+**NC¹ (Non-Solvable) - 22 Groups:**
 - **Symmetric Groups**: $S_5$ through $S_9$
 - **Alternating Groups**: $A_5$ through $A_9$
 - **Projective Special Linear**: $\text{PSL}(2,4)$, $\text{PSL}(2,5)$, $\text{PSL}(2,7)$, $\text{PSL}(2,8)$, $\text{PSL}(2,9)$, $\text{PSL}(2,11)$, $\text{PSL}(3,2)$, $\text{PSL}(3,3)$, $\text{PSL}(3,4)$, $\text{PSL}(3,5)$
@@ -54,24 +58,17 @@ pip install -e .
 
 ## Quick Start
 
-### Generate a Dataset
+### Generate a benchmark sweep
 
 ```bash
-# Generate S5 dataset
-uv run python gdg/generate_all.py s5
-
-# Generate all TC⁰ groups
-uv run python gdg/generate_all.py tc0
-
-# Generate all NC¹ groups  
-uv run python gdg/generate_all.py nc1
-
-# Generate specific groups
-uv run python gdg/generate_all.py c5 d6 q8 m11
-
-# Generate all 94 groups
-uv run python gdg/generate_all.py all
+gdg groups --cohorts                      # degree-matched TC0/NC1 cohorts
+gdg generate --group s5 --lengths 4,8,16,32,64 --n 200 --seed 0 --out tasks.jsonl
+gdg verify tasks.jsonl                    # recompute every target
+gdg export-hf --group s5 --out data/s5    # corpus dump layout
 ```
+
+Generation is deterministic given `--seed`, needs no network, and does not
+depend on generation order.
 
 ### Load Datasets from HuggingFace
 
@@ -113,19 +110,82 @@ Each dataset contains:
 - `group_order`: Total number of elements in the group
 - `group_type`: Type of mathematical group
 
-The composition follows the standard mathematical convention: for input $[p_1, p_2, p_3]$, the result is $p_3 \circ p_2 \circ p_1$.
+## Composition Convention
+
+For an input sequence $[p_1, p_2, \ldots, p_n]$ the target is
+
+$$\text{result} = p_1 \circ p_2 \circ \cdots \circ p_n, \qquad \text{result}(x) = p_1(p_2(\ldots p_n(x)\ldots))$$
+
+**The last element listed acts on the point first.** Permutations are stored in
+one-line notation, so `p[i]` is the image of `i`, and the composition is
+
+```python
+result = np.arange(degree)
+for p in perms:
+    result = result[p]
+```
+
+### Worked example
+
+In $S_3$, take $a = [1,2,0] = (0\,1\,2)$ and $b = [1,0,2] = (0\,1)$:
+
+| sequence | result | cycle notation |
+|---|---|---|
+| `[a, b]` | `[2, 1, 0]` | $(0\,2)$ |
+| `[b, a]` | `[0, 2, 1]` | $(1\,2)$ |
+
+The two differ, so this example distinguishes the convention from its reverse.
+Checking the first: $b(0) = 1$, then $a(1) = 2$, so $\text{result}(0) = 2$ —
+matching `[2,1,0][0] = 2`. The element listed last, $b$, acted first.
+
+## Dataset versions
+
+**v1 — frozen as published.** The 94 groups on the Hub, 100 000 train / 20 000
+test rows each. Immutable and citable. It is *not* bit-reproducible from source:
+generation used a global RNG seed, so output depended on which groups were
+generated first in the same process. Cite it by Hub revision, not by rerunning
+the generator.
+
+**v2 — generated on demand.** Everything `gdg generate` and `gdg export-hf`
+produce. Reproducible per item from `(group, length, index, seed)`, independent
+of generation order and of global numpy state. The task-file `schema` field
+versions the format separately from the dataset.
+
+Targets are unchanged between v1 and v2 for 90 of the 94 groups; only the
+sampling scheme differs.
+
+### Known defect in v1: four PSL groups
+
+`psl2_4`, `psl2_8`, `psl2_9` and `psl3_4` do **not** contain the group their name
+claims. Their generator used elementary matrices with prime-field coefficients,
+which over $\mathbb{F}_{p^n}$ with $n > 1$ generate only a proper subgroup:
+
+| group | should be | v1 actually contains |
+|---|---|---|
+| `psl2_4` | PSL(2,4), order 60 | a solvable group of order 10 |
+| `psl2_8` | PSL(2,8), order 504 | a solvable group of order 18 |
+| `psl2_9` | PSL(2,9), order 360 | $A_5$, order 60 |
+| `psl3_4` | PSL(3,4), order 20160 | PSL(2,7), order 168 |
+
+Two of these are **solvable groups filed under NC¹**, and `psl2_4` acts on 5
+points, so it lands in the degree-5 cohort alongside $S_5$ and $A_5$. Any
+TC⁰-versus-NC¹ result computed over the v1 NC¹ set is contaminated. `psl2_9` and
+`psl3_4` duplicate `a5` and `psl2_7`.
+
+Groups with prime $q$ were never affected and remain valid. If you have used
+these four, exclude them and re-run; v2 builds them correctly.
 
 ## Dataset Organization
 
 The datasets are organized in three ways on HuggingFace:
 
 1. **`data/`** - All 94 individual group datasets in flat structure
-2. **`TC0/`** - 58 solvable groups (TC⁰ complexity class)
-3. **`NC1/`** - 36 non-solvable groups (NC¹ complexity class)
+2. **`TC0/`** - 72 solvable groups (TC⁰ complexity class)
+3. **`NC1/`** - 22 non-solvable groups (NC¹ complexity class)
 
 ### Complete Group Inventory
 
-**TC⁰ Groups (58 total):**
+**TC⁰ Groups (72 total):**
 - Cyclic: $C_2$ through $C_{30}$ (29 groups)
 - Dihedral: $D_3$ through $D_{20}$ (18 groups)
 - Symmetric (solvable): $S_3$, $S_4$
@@ -136,7 +196,7 @@ The datasets are organized in three ways on HuggingFace:
 - Frobenius: $F_{20}$, $F_{21}$
 - PSL (solvable): $\text{PSL}(2,2)$, $\text{PSL}(2,3)$
 
-**NC¹ Groups (36 total):**
+**NC¹ Groups (22 total):**
 - Symmetric (non-solvable): $S_5$, $S_6$, $S_7$, $S_8$, $S_9$
 - Alternating (non-solvable): $A_5$, $A_6$, $A_7$, $A_8$, $A_9$
 - PSL (non-solvable): $\text{PSL}(2,q)$ for $q \in \{4,5,7,8,9,11\}$, $\text{PSL}(3,q)$ for $q \in \{2,3,4,5\}$
@@ -153,50 +213,59 @@ uv run python examples/streaming_examples.py
 
 ## Testing
 
-Run the comprehensive test suite:
+Run the test suite:
 
 ```bash
-# Run all tests
-uv run pytest
+# Fast suite: no network, no slow paths
+uv run pytest -m "not network and not slow"
 
-# Run with coverage
-uv run pytest --cov=.
-
-# Run specific test categories
-uv run pytest tests/test_generate.py -v
+# A single module
+uv run pytest tests/bench/test_compose.py -v
 ```
 
 ## Project Structure
 
 ```
 Group-Dataset-Generator/
-├── gdg/                           # Core package (Group Dataset Generator)
-│   ├── base_generator.py          # Base class for all generators
-│   ├── generators/                # All specific group generators
-│   │   ├── __init__.py           # Package exports
-│   │   ├── symmetric.py          # Symmetric groups (Sn)
-│   │   ├── alternating.py        # Alternating groups (An)
-│   │   ├── cyclic.py             # Cyclic groups (Cn)
-│   │   ├── dihedral.py           # Dihedral groups (Dn)
-│   │   ├── quaternion.py         # Quaternion groups (Qn)
-│   │   ├── elementary_abelian.py # Elementary abelian (Zp^k)
-│   │   ├── frobenius.py          # Frobenius groups (Fn)
-│   │   ├── klein.py              # Klein four-group (V4)
-│   │   ├── psl.py                # Projective special linear groups
-│   │   └── mathieu.py            # Mathieu groups (M11, M12)
-│   └── generate_all.py           # Master generation script
-├── scripts/                      # Utility scripts
-│   ├── upload_datasets.sh        # Upload to HuggingFace
-│   └── delete_hf_datasets.sh     # Delete from HuggingFace
-├── examples/                     # Usage examples
-│   └── streaming_examples.py     # Streaming usage examples
-├── tests/                        # Comprehensive test suite
-│   └── generators/               # Group-specific tests
-├── docs/                         # Documentation
-│   └── HF_README.md             # HuggingFace dataset card
-├── datasets/                     # Generated datasets (git-ignored)
-├── pyproject.toml               # Project configuration
-└── README.md                    # This file
+├── gdg/                            # Core package (Group Dataset Generator)
+│   ├── bench/                      # Benchmark engine
+│   │   ├── compose.py              # Sequence composition
+│   │   ├── errors.py               # Error hierarchy
+│   │   ├── groups.py               # Element construction from a spec
+│   │   ├── protocols.py            # Structural interfaces
+│   │   ├── registry.py             # Declarative spec for all 94 groups
+│   │   ├── render/                 # Sequence renderers
+│   │   ├── sampling.py             # Per-item deterministic RNG derivation
+│   │   ├── table.py                # Cached group table
+│   │   └── task.py                 # Self-describing JSONL task files
+│   └── generators/                 # Element generators, one per family
+│       ├── alternating.py          # Alternating groups (An)
+│       ├── cyclic.py               # Cyclic groups (Cn)
+│       ├── dihedral.py             # Dihedral groups (Dn)
+│       ├── elementary_abelian.py   # Elementary abelian (Zp^k)
+│       ├── frobenius.py            # Frobenius groups (Fn)
+│       ├── klein.py                # Klein four-group (V4)
+│       ├── mathieu.py              # Mathieu groups (M11, M12)
+│       ├── psl.py                  # Projective special linear groups
+│       ├── quaternion.py           # Quaternion groups (Qn)
+│       └── symmetric.py            # Symmetric groups (Sn)
+├── scripts/                        # Utility scripts
+│   ├── build_group_table.py        # Regenerate the cached group table
+│   ├── delete_hf_datasets.sh       # Delete from HuggingFace
+│   ├── upload_datasets.sh          # Upload to HuggingFace
+│   └── upload_datasets_optimized.sh
+├── examples/                       # Usage examples
+│   ├── local_examples.py           # Local loading examples
+│   └── streaming_examples.py       # Streaming usage examples
+├── tests/                          # Test suite
+│   ├── bench/                      # Benchmark engine tests
+│   └── generators/                 # Per-family generator tests
+├── docs/                           # Documentation
+│   ├── ARCHITECTURE.md             # Design overview
+│   ├── CONTRIBUTING.md             # Contribution guide
+│   └── HF_README.md                # HuggingFace dataset card
+├── pyproject.toml                  # Project configuration
+└── README.md                       # This file
 ```
 
 ## Methodology

@@ -615,10 +615,12 @@ The dataset is organized in three complementary ways to support different resear
 All 94 individual group datasets are available for direct access in a flat structure, facilitating straightforward loading and comparison across groups.
 
 ### 2. TC⁰ Complexity Class (TC0/)
-Contains 58 solvable groups that can theoretically be computed by constant-depth threshold circuits. These groups serve as positive controls where current neural architectures should succeed.
+Contains 72 solvable groups that can theoretically be computed by constant-depth threshold circuits. These groups serve as positive controls where current neural architectures should succeed.
 
 ### 3. NC¹ Complexity Class (NC1/)
-Contains 36 non-solvable groups requiring logarithmic-depth circuits for computation. These groups represent problems that are provably beyond the computational capacity of TC⁰ models.
+Contains 22 non-solvable groups requiring logarithmic-depth circuits for computation. These groups represent problems that are provably beyond the computational capacity of TC⁰ models.
+
+The split is 72 / 22. Earlier revisions of this card said 58 / 36, which contradicted the enumerated inventory below.
 
 ## Usage
 
@@ -681,7 +683,7 @@ print(f"Mean length: {lengths.mean():.1f}, Std: {lengths.std():.1f}")
 
 ## Group Inventory
 
-### TC⁰ Groups (Solvable) - 58 Groups
+### TC⁰ Groups (Solvable) - 72 Groups
 
 | Group Family | Groups | Orders | Mathematical Properties |
 |--------------|--------|--------|------------------------|
@@ -695,7 +697,7 @@ print(f"Mean length: {lengths.mean():.1f}, Std: {lengths.std():.1f}")
 | Frobenius | F20, F21 | 20, 21 | Transitive permutation groups |
 | Projective Special Linear | PSL(2,2), PSL(2,3) | 6, 12 | Solvable PSL groups |
 
-### NC¹ Groups (Non-Solvable) - 36 Groups
+### NC¹ Groups (Non-Solvable) - 22 Groups
 
 | Group Family | Groups | Orders | Mathematical Properties |
 |--------------|--------|--------|------------------------|
@@ -704,12 +706,27 @@ print(f"Mean length: {lengths.mean():.1f}, Std: {lengths.std():.1f}")
 | Projective Special Linear | PSL(2,4), PSL(2,5), PSL(2,7), PSL(2,8), PSL(2,9), PSL(2,11), PSL(3,2), PSL(3,3), PSL(3,4), PSL(3,5) | Various | Simple groups (PSL(2,4) ≅ A5) |
 | Mathieu | M11, M12 | 7,920, 95,040 | Sporadic simple groups |
 
+## Errata: four PSL configs
+
+The `psl2_4`, `psl2_8`, `psl2_9` and `psl3_4` configs as published do **not** contain the group their name claims. Their generator used elementary matrices with prime-field coefficients, which over F_{p^n} with n > 1 generate only a proper subgroup:
+
+| config | should be | as published |
+|---|---|---|
+| `psl2_4` | PSL(2,4), order 60 | a solvable group of order 10 |
+| `psl2_8` | PSL(2,8), order 504 | a solvable group of order 18 |
+| `psl2_9` | PSL(2,9), order 360 | A5, order 60 |
+| `psl3_4` | PSL(3,4), order 20160 | PSL(2,7), order 168 |
+
+Two of these are solvable groups filed under NC¹, and `psl2_4` acts on 5 points, so it sits in the degree-5 cohort next to S5 and A5. Any TC⁰-versus-NC¹ comparison computed over the published NC¹ set is contaminated. `psl2_9` and `psl3_4` duplicate `a5` and `psl2_7`.
+
+Configs with prime q were never affected and remain valid. If you have used these four, exclude them; the generator in the source repository builds them correctly now.
+
 ## Technical Specifications
 
 ### Permutation Representation
 - Each permutation is assigned a unique integer identifier within its group
 - Mappings between IDs and permutation arrays are consistent across train/test splits
-- Permutation composition follows right-to-left convention (standard in mathematics)
+- Permutation composition is defined below; the last element listed acts on the point first
 
 ### Dataset Statistics
 - **Train/Test Split**: 80/20 ratio for all groups
@@ -718,9 +735,16 @@ print(f"Mean length: {lengths.mean():.1f}, Std: {lengths.std():.1f}")
 - **Total Size**: Varies by group order and maximum sequence length
 
 ### Composition Convention
-For an input sequence [p₁, p₂, p₃], the target is computed as:
-- Mathematical notation: p₃ ∘ p₂ ∘ p₁
-- Operational interpretation: First apply p₁, then p₂, then p₃
+For an input sequence [p₁, p₂, p₃] the target is:
+- Mathematical notation: p₁ ∘ p₂ ∘ p₃
+- Operational reading: result(x) = p₁(p₂(p₃(x))), so **the last element listed acts on the point first**
+- In one-line notation, accumulate left to right: `result = result[p]` for each p in order
+
+Worked example in S₃ with a = [1,2,0] = (0 1 2) and b = [1,0,2] = (0 1):
+- compose([a, b]) = [2,1,0] = (0 2)
+- compose([b, a]) = [0,2,1] = (1 2)
+
+These differ, so the example distinguishes this convention from its reverse.
 
 ## Dataset Generation
 
