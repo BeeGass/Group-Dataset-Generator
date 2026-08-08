@@ -192,3 +192,17 @@ def test_parse_returns_none_for_permutation_outside_the_group() -> None:
     elements = _elements("a5")
     renderer = get_renderer("cycle")
     assert renderer.parse_answer("(0 1)", spec, elements) is None
+
+
+def test_leading_zero_points_are_rejected() -> None:
+    """ "(01 2)" is not a spelling of the transposition (1 2).
+
+    int("01") == 1 made the old parser credit it. A leading zero means the
+    writer was not naming this group's point labels.
+    """
+    assert cycles_to_perm("(01 2)", 3) is None
+    assert cycles_to_perm("(0 01)", 3) is None
+    # A bare "0" is a real label and must keep working.
+    assert cycles_to_perm("(0 1)", 3) is not None
+    # Multi-digit labels without a leading zero are untouched.
+    assert cycles_to_perm("(0 12)", 13) is not None

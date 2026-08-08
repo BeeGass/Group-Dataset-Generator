@@ -333,3 +333,71 @@ def test_lookup_self_populates_without_the_caller_importing_the_renderer() -> No
         check=False,
     )
     assert result.returncode == 0, result.stderr
+
+
+# ---------------------------------------------------------------------------
+# Scoring strictness (2026-08 audit): what must NOT be credited
+# ---------------------------------------------------------------------------
+
+_S3_IDENTITY_IMPOSTORS = [
+    "[+0, 1, 2]",  # plus sign silently dropped by the old digit-run harvest
+    "[\u22120, 1, 2]",  # U+2212 minus, ditto
+    "[-0, 1, 2]",  # ASCII minus
+    "[0.1, 2]",  # fraction chopped into 0 and 1 by the old harvest
+    "[0 then 1 then 2]",  # words between digit runs
+    "[0; 1; 2]",  # non-list separators
+    "0.1, 2",  # unbracketed fraction
+]
+
+
+@pytest.mark.parametrize("text", _S3_IDENTITY_IMPOSTORS)
+def test_junk_that_merely_contains_the_right_digits_is_not_credited(text: str) -> None:
+    """A bracket body is an integer array or it is nothing.
+
+    The old parser harvested digit runs out of arbitrary bracket junk, so all
+    of these scored as the identity. Each must now be unparseable.
+    """
+    spec = registry.get("s3")
+    elements = _elements("s3")
+    renderer = get_renderer("inline")
+    assert renderer.parse_answer(text, spec, elements) is None
+
+
+def test_an_answer_stated_after_an_echoed_factor_wins() -> None:
+    """The last stated answer is the answer, bracketed or not.
+
+    "Given [0, 2, 1] . [1, 0, 2], the product is 1 2 0." used to score the
+    echoed second factor, because the old parser preferred the last bracket
+    unconditionally. The stated product must win.
+    """
+    spec = registry.get("s3")
+    elements = _elements("s3")
+    renderer = get_renderer("inline")
+
+    text = "Given [0, 2, 1] . [1, 0, 2], the product is 1 2 0."
+    assert renderer.parse_answer(text, spec, elements) == elements_index(elements, (1, 2, 0))
+
+    bracketed = "Given [0, 2, 1] . [1, 0, 2], the product is [1, 2, 0]."
+    assert renderer.parse_answer(bracketed, spec, elements) == elements_index(elements, (1, 2, 0))
+
+
+def test_prompt_echo_after_a_bracketed_answer_does_not_override_it() -> None:
+    """Trailing integers only supersede the bracket when they spell an answer.
+
+    A completion that ends by restating the question's prose ("... on 3 points
+    labelled 0 to 2.") has trailing digits that are not a permutation; the
+    bracketed answer before them must still score.
+    """
+    spec = registry.get("s3")
+    elements = _elements("s3")
+    renderer = get_renderer("inline")
+    text = "[1, 2, 0] in the group S3, a permutation group on 3 points labelled 0 to 2."
+    assert renderer.parse_answer(text, spec, elements) == elements_index(elements, (1, 2, 0))
+
+
+def elements_index(elements: dict[int, tuple[int, ...]], perm: tuple[int, ...]) -> int:
+    """Index of ``perm`` in the manifest mapping, for expected values."""
+    for index, candidate in elements.items():
+        if candidate == perm:
+            return index
+    raise AssertionError(f"{perm} is not an element of the fixture group")

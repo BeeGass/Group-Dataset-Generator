@@ -98,6 +98,11 @@ def cycles_to_perm(text: str, degree: int) -> np.ndarray | None:
         # negative and only the upper bound needs checking below.
         if not all(tok.isdecimal() for tok in tokens):
             return None
+        # A leading zero means the writer was not spelling one of this group's
+        # point labels: "(01 2)" would otherwise parse as the transposition
+        # (1 2), crediting text that never named those points.
+        if any(len(tok) > 1 and tok.startswith("0") for tok in tokens):
+            return None
         try:
             points = [int(tok) for tok in tokens]
         except ValueError:
