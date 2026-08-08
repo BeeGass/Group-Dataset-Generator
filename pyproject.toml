@@ -19,9 +19,6 @@ test = [
     "pytest",
 ]
 
-[tool.setuptools.packages.find]
-exclude = ["a5_data", "s3_data", "s4_data", "s5_data"]
-
 [build-system]
 requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
@@ -39,6 +36,14 @@ target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "N", "UP", "B", "A", "C4", "RET", "SIM"]
+
+# ruff >= 0.16 formats fenced Python blocks inside Markdown. The prose here is
+# hand-authored: the HF dataset card, docs/, and the archived plan and spec
+# under docs/superpowers/ are records whose snippets are written for readers,
+# not compiled. Formatter-only: `ruff check` does not lint Markdown, so no lint
+# coverage is given up.
+[tool.ruff.format]
+exclude = ["*.md"]
 
 [tool.mypy]
 python_version = "3.11"

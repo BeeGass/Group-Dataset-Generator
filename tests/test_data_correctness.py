@@ -4,13 +4,11 @@ Exhaustive tests for data correctness of all permutation group datasets.
 Tests that compositions are correct, permutations are valid, etc.
 """
 
-import pytest
-import numpy as np
-from datasets import load_dataset
-from pathlib import Path
-import random
 from itertools import permutations
-from typing import List, Tuple
+from pathlib import Path
+
+import pytest
+from datasets import load_dataset
 
 
 class TestDataCorrectness:
@@ -27,9 +25,7 @@ class TestDataCorrectness:
         else:
             cls.LOCAL_DATA_DIR = None
 
-        cls.USE_LOCAL = cls.LOCAL_DATA_DIR is not None and any(
-            cls.LOCAL_DATA_DIR.iterdir()
-        )
+        cls.USE_LOCAL = cls.LOCAL_DATA_DIR is not None and any(cls.LOCAL_DATA_DIR.iterdir())
         cls.REPO_ID = "BeeGass/Group-Theory-Collection"
 
     def load_dataset_with_metadata(self, dataset_name: str):
@@ -39,8 +35,9 @@ class TestDataCorrectness:
             if not dataset_path.exists():
                 pytest.skip(f"Local dataset {dataset_path} not found")
 
-            from datasets import load_from_disk
             import json
+
+            from datasets import load_from_disk
 
             # Load dataset
             dataset_dict = load_from_disk(str(dataset_path))
@@ -48,44 +45,26 @@ class TestDataCorrectness:
             # Load metadata
             metadata_path = dataset_path / "metadata.json"
             if metadata_path.exists():
-                with open(metadata_path, "r") as f:
+                with open(metadata_path) as f:
                     metadata = json.load(f)
             else:
                 metadata = None
 
             return dataset_dict["train"], dataset_dict["test"], metadata
-        else:
-            # Load from HuggingFace
-            train_dataset = load_dataset(self.REPO_ID, name=dataset_name, split="train")
-            test_dataset = load_dataset(self.REPO_ID, name=dataset_name, split="test")
 
-            # For HF datasets, we'll reconstruct permutations from the data
-            return train_dataset, test_dataset, None
+        # Load from HuggingFace
+        train_dataset = load_dataset(self.REPO_ID, name=dataset_name, split="train")
+        test_dataset = load_dataset(self.REPO_ID, name=dataset_name, split="test")
 
-    def compose_permutations(self, perm1: List[int], perm2: List[int]) -> List[int]:
-        """Compose two permutations: (perm2 ∘ perm1)."""
-        return [perm2[perm1[i]] for i in range(len(perm1))]
+        # For HF datasets, we'll reconstruct permutations from the data
+        return train_dataset, test_dataset, None
 
-    def permutation_to_id(self, perm: List[int], all_perms: List[List[int]]) -> int:
-        """Find the ID of a permutation in the group."""
-        for i, p in enumerate(all_perms):
-            if p == perm:
-                return i
-        raise ValueError(f"Permutation {perm} not found in group")
-
-    def verify_composition(
-        self, input_ids: List[int], target_id: int, all_perms: List[List[int]]
-    ) -> bool:
-        """Verify that composing input permutations gives the target."""
-        # Start with identity
-        result = list(range(len(all_perms[0])))
-
-        # Compose from left to right (p1 ∘ p2 ∘ p3 ...)
-        for perm_id in input_ids:
-            result = self.compose_permutations(result, all_perms[perm_id])
-
-        # Check if result matches target
-        return result == all_perms[target_id]
+    # Composition correctness is checked in tests/bench/test_published_split.py,
+    # which recomputes published targets from the published permutation map and
+    # carries a discriminating control against the reversed convention. The
+    # helpers that used to sit here (compose_permutations, permutation_to_id,
+    # verify_composition) were never called and composed in the reverse order
+    # from the one their own comment claimed.
 
     # ========== Symmetric Group Tests ==========
 
@@ -93,9 +72,7 @@ class TestDataCorrectness:
     def test_symmetric_group_correctness(self, n):
         """Test correctness of symmetric group Sn data."""
         dataset_name = f"s{n}"
-        train_dataset, test_dataset, metadata = self.load_dataset_with_metadata(
-            dataset_name
-        )
+        train_dataset, test_dataset, metadata = self.load_dataset_with_metadata(dataset_name)
 
         # For fixed-length sequences, we just verify data integrity
         # not mathematical composition correctness
@@ -111,9 +88,9 @@ class TestDataCorrectness:
             # Verify all IDs are valid for the group
             group_order = sample["group_order"]
             assert all(0 <= pid < group_order for pid in input_ids), (
-                f"Invalid permutation ID in input sequence"
+                "Invalid permutation ID in input sequence"
             )
-            assert 0 <= target_id < group_order, f"Invalid target ID"
+            assert 0 <= target_id < group_order, "Invalid target ID"
 
             # Verify sequence length
             assert 3 <= len(input_ids) <= 1024, (
@@ -126,9 +103,7 @@ class TestDataCorrectness:
     def test_cyclic_group_correctness(self, n):
         """Test correctness of cyclic group Cn data."""
         dataset_name = f"c{n}"
-        train_dataset, test_dataset, metadata = self.load_dataset_with_metadata(
-            dataset_name
-        )
+        train_dataset, test_dataset, metadata = self.load_dataset_with_metadata(dataset_name)
 
         # For fixed-length sequences, we just verify data integrity
 
@@ -153,7 +128,7 @@ class TestDataCorrectness:
 
     # ========== Alternating Group Tests ==========
 
-    def is_even_permutation(self, perm: List[int]) -> bool:
+    def is_even_permutation(self, perm: list[int]) -> bool:
         """Check if a permutation is even (has even number of transpositions)."""
         n = len(perm)
         visited = [False] * n
@@ -177,9 +152,7 @@ class TestDataCorrectness:
     def test_alternating_group_correctness(self, n):
         """Test correctness of alternating group An data."""
         dataset_name = f"a{n}"
-        train_dataset, test_dataset, metadata = self.load_dataset_with_metadata(
-            dataset_name
-        )
+        train_dataset, test_dataset, metadata = self.load_dataset_with_metadata(dataset_name)
 
         # Generate all even permutations for An
         all_perms = []
@@ -210,9 +183,7 @@ class TestDataCorrectness:
     def test_dihedral_group_properties(self, n):
         """Test properties of dihedral group Dn data."""
         dataset_name = f"d{n}"
-        train_dataset, test_dataset, metadata = self.load_dataset_with_metadata(
-            dataset_name
-        )
+        train_dataset, test_dataset, metadata = self.load_dataset_with_metadata(dataset_name)
 
         # Dihedral group Dn has order 2n
         expected_order = 2 * n
@@ -229,9 +200,7 @@ class TestDataCorrectness:
     def test_klein_four_group(self):
         """Test Klein four-group V4 data."""
         dataset_name = "v4"
-        train_dataset, test_dataset, metadata = self.load_dataset_with_metadata(
-            dataset_name
-        )
+        train_dataset, test_dataset, metadata = self.load_dataset_with_metadata(dataset_name)
 
         # V4 has order 4 and degree 4
         for i in range(min(20, len(train_dataset))):
@@ -239,12 +208,13 @@ class TestDataCorrectness:
             assert sample["group_degree"] == 4
             assert sample["group_order"] == 4
 
-            # V4 is abelian, so all elements have order ≤ 2
-            # Every element composed with itself gives identity
-            if len(sample["input_sequence"]) == 2:
-                if sample["input_sequence"][0] == sample["input_sequence"][1]:
-                    # Non-identity elements squared give identity
-                    assert sample["target"] == 0 or sample["input_sequence"][0] == 0
+        # This test previously also carried a block guarded by
+        # `len(sample["input_sequence"]) == 2`. input_sequence is a
+        # space-separated string and sequence_length is at least 3, so the
+        # shortest possible value is "0 0 0" (5 characters) and that branch
+        # could never run. It has been removed rather than left in place
+        # asserting nothing. See the report for the exact property it was
+        # reaching for and how it could be stated correctly.
 
     # ========== Data Integrity Tests ==========
 
@@ -254,10 +224,7 @@ class TestDataCorrectness:
         test_datasets = ["s5", "a4", "c10", "d6"]
 
         for dataset_name in test_datasets:
-            if (
-                self.USE_LOCAL
-                and not (self.LOCAL_DATA_DIR / f"{dataset_name}_data").exists()
-            ):
+            if self.USE_LOCAL and not (self.LOCAL_DATA_DIR / f"{dataset_name}_data").exists():
                 continue
 
             train_dataset, _, _ = self.load_dataset_with_metadata(dataset_name)
@@ -269,21 +236,20 @@ class TestDataCorrectness:
                 length_counts[length] = length_counts.get(length, 0) + 1
 
             # All sequences should be between 3 and 1024
-            assert all(3 <= length <= 1024 for length in length_counts.keys()), (
+            assert all(3 <= length <= 1024 for length in length_counts), (
                 f"Found sequence lengths outside valid range [3, 1024] in {dataset_name}"
             )
 
             # Log the distribution for debugging
-            print(
-                f"\n{dataset_name} length distribution: {len(length_counts)} unique lengths"
-            )
+            print(f"\n{dataset_name} length distribution: {len(length_counts)} unique lengths")
             print(f"Min: {min(length_counts.keys())}, Max: {max(length_counts.keys())}")
 
             # We expect variety in lengths, but don't enforce a specific number
             # since the distribution might not be perfectly uniform
             if len(length_counts) < 10:
                 print(
-                    f"WARNING: {dataset_name} has low length variety ({len(length_counts)} unique lengths)"
+                    f"WARNING: {dataset_name} has low length variety "
+                    f"({len(length_counts)} unique lengths)"
                 )
 
     def test_no_duplicate_examples(self):
@@ -291,10 +257,7 @@ class TestDataCorrectness:
         test_datasets = ["s3", "c5", "d4"]
 
         for dataset_name in test_datasets:
-            if (
-                self.USE_LOCAL
-                and not (self.LOCAL_DATA_DIR / f"{dataset_name}_data").exists()
-            ):
+            if self.USE_LOCAL and not (self.LOCAL_DATA_DIR / f"{dataset_name}_data").exists():
                 continue
 
             train_dataset, _, _ = self.load_dataset_with_metadata(dataset_name)
@@ -327,21 +290,17 @@ class TestDataCorrectness:
         ]
 
         for dataset_name, group_order in test_configs:
-            if (
-                self.USE_LOCAL
-                and not (self.LOCAL_DATA_DIR / f"{dataset_name}_data").exists()
-            ):
+            if self.USE_LOCAL and not (self.LOCAL_DATA_DIR / f"{dataset_name}_data").exists():
                 continue
 
-            train_dataset, test_dataset, _ = self.load_dataset_with_metadata(
-                dataset_name
-            )
+            train_dataset, test_dataset, _ = self.load_dataset_with_metadata(dataset_name)
 
             # Check train set
             for i in range(min(100, len(train_dataset))):
                 item = train_dataset[i]
                 assert 0 <= int(item["target"]) < group_order, (
-                    f"Target {item['target']} out of bounds for {dataset_name} (order {group_order})"
+                    f"Target {item['target']} out of bounds for {dataset_name} "
+                    f"(order {group_order})"
                 )
 
                 # Also check input sequence IDs

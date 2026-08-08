@@ -4,12 +4,11 @@ Base test class for testing individual permutation group datasets.
 Provides comprehensive testing framework for all group types.
 """
 
+import random
+from pathlib import Path
+
 import pytest
 from datasets import load_dataset
-from pathlib import Path
-import random
-import json
-from typing import List, Dict, Any
 
 
 class BaseIndividualGroupTest:
@@ -38,9 +37,7 @@ class BaseIndividualGroupTest:
         else:
             cls.LOCAL_DATA_DIR = None
 
-        cls.USE_LOCAL = cls.LOCAL_DATA_DIR is not None and any(
-            cls.LOCAL_DATA_DIR.iterdir()
-        )
+        cls.USE_LOCAL = cls.LOCAL_DATA_DIR is not None and any(cls.LOCAL_DATA_DIR.iterdir())
         cls.REPO_ID = "BeeGass/Group-Theory-Collection"
 
     def get_dataset_name(self, degree):
@@ -51,28 +48,29 @@ class BaseIndividualGroupTest:
             if degree in [2, 4, 8, 16, 32]:
                 p, k = 2, {2: 1, 4: 2, 8: 3, 16: 4, 32: 5}[degree]
                 return f"z{p}_{k}"
-            elif degree in [3, 9, 27]:
+            if degree in [3, 9, 27]:
                 p, k = 3, {3: 1, 9: 2, 27: 3}[degree]
                 return f"z{p}_{k}"
-            elif degree in [5, 25]:
+            if degree in [5, 25]:
                 p, k = 5, {5: 1, 25: 2}[degree]
                 return f"z{p}_{k}"
         elif self.GROUP_TYPE == "psl":
             # Special handling for PSL groups
             if degree == 6:
                 return "psl2_5"
-            elif degree == 8:
+            if degree == 8:
                 return "psl2_7"
         elif self.GROUP_TYPE == "frobenius":
             # Special handling for Frobenius groups
             # Map from degree to order for dataset names
             if degree == 5:
                 return "f20"  # F20 acts on 5 points
-            elif degree == 7:
+            if degree == 7:
                 return "f21"  # F21 acts on 7 points
         else:
             # Standard naming convention
             return f"{prefix.lower()}{degree}"
+        return None
 
     def load_individual_dataset(self, degree, split="train"):
         """Load a specific individual dataset."""
@@ -88,55 +86,19 @@ class BaseIndividualGroupTest:
 
             dataset_dict = load_from_disk(str(dataset_path))
             return dataset_dict[split]
-        else:
-            # Load from HuggingFace
-            return load_dataset(
-                self.REPO_ID, data_dir=f"data/{dataset_name}", split=split
-            )
 
-    def load_metadata(self, degree) -> Dict[str, Any]:
-        """Load metadata for a specific dataset if available."""
-        if self.USE_LOCAL:
-            dataset_name = self.get_dataset_name(degree)
-            metadata_path = (
-                self.LOCAL_DATA_DIR / f"{dataset_name}_data" / "metadata.json"
-            )
-            if metadata_path.exists():
-                with open(metadata_path, "r") as f:
-                    return json.load(f)
-        return None
+        # Load from HuggingFace
+        return load_dataset(self.REPO_ID, data_dir=f"data/{dataset_name}", split=split)
 
     def filter_by_length(self, dataset, min_len=None, max_len=None):
         """Filter dataset by sequence length."""
         if min_len is not None and max_len is not None:
             return dataset.filter(lambda x: min_len <= x["sequence_length"] <= max_len)
-        elif min_len is not None:
+        if min_len is not None:
             return dataset.filter(lambda x: x["sequence_length"] >= min_len)
-        elif max_len is not None:
+        if max_len is not None:
             return dataset.filter(lambda x: x["sequence_length"] <= max_len)
         return dataset
-
-    def verify_composition(
-        self,
-        input_ids: List[int],
-        target_id: int,
-        permutation_map: Dict[int, List[int]],
-    ) -> bool:
-        """Verify that composing input permutations gives the target."""
-        if not permutation_map:
-            return True  # Skip if no metadata available
-
-        # Start with identity
-        n = len(permutation_map[0])
-        result = list(range(n))
-
-        # Compose from left to right
-        for perm_id in input_ids:
-            perm = permutation_map[perm_id]
-            result = [result[perm[i]] for i in range(n)]
-
-        # Check if result matches target
-        return result == permutation_map[target_id]
 
     # ========== Existence and Loading Tests ==========
 
@@ -208,19 +170,11 @@ class BaseIndividualGroupTest:
                 sample = dataset[i]
 
                 # Check types
-                assert isinstance(sample["input_sequence"], str), (
-                    f"input_sequence not a string"
-                )
+                assert isinstance(sample["input_sequence"], str), "input_sequence not a string"
                 assert isinstance(sample["target"], str), "target not a string"
-                assert isinstance(sample["sequence_length"], int), (
-                    "sequence_length not an integer"
-                )
-                assert isinstance(sample["group_degree"], int), (
-                    "group_degree not an integer"
-                )
-                assert isinstance(sample["group_order"], int), (
-                    "group_order not an integer"
-                )
+                assert isinstance(sample["sequence_length"], int), "sequence_length not an integer"
+                assert isinstance(sample["group_degree"], int), "group_degree not an integer"
+                assert isinstance(sample["group_order"], int), "group_order not an integer"
                 assert isinstance(sample["group_type"], str), "group_type not a string"
 
                 # Parse string fields
@@ -231,12 +185,8 @@ class BaseIndividualGroupTest:
                 assert target_id >= 0, "negative target"
                 assert sample["sequence_length"] >= 3, "sequence too short"
                 assert sample["sequence_length"] <= 1024, "sequence too long"
-                assert len(input_ids) == sample["sequence_length"], (
-                    "sequence_length mismatch"
-                )
-                assert all(x >= 0 for x in input_ids), (
-                    "negative values in input_sequence"
-                )
+                assert len(input_ids) == sample["sequence_length"], "sequence_length mismatch"
+                assert all(x >= 0 for x in input_ids), "negative values in input_sequence"
 
     # ========== Group Property Tests ==========
 
@@ -252,15 +202,11 @@ class BaseIndividualGroupTest:
             sample = dataset[i]
 
             if sample["group_degree"] != degree:
-                errors.append(
-                    f"Sample {i}: degree {sample['group_degree']} != {degree}"
-                )
+                errors.append(f"Sample {i}: degree {sample['group_degree']} != {degree}")
             if sample["group_order"] != expected_order:
-                errors.append(
-                    f"Sample {i}: order {sample['group_order']} != {expected_order}"
-                )
+                errors.append(f"Sample {i}: order {sample['group_order']} != {expected_order}")
 
-        assert len(errors) == 0, f"Property errors:\n" + "\n".join(errors[:10])
+        assert len(errors) == 0, "Property errors:\n" + "\n".join(errors[:10])
 
     def test_permutation_id_bounds(self):
         """Test that all permutation IDs are within valid bounds."""
@@ -285,12 +231,10 @@ class BaseIndividualGroupTest:
                 # Check input sequence
                 for j, perm_id in enumerate(input_ids):
                     if not (0 <= perm_id < group_order):
-                        errors.append(
-                            f"Sample {i}, position {j}: ID {perm_id} out of bounds"
-                        )
+                        errors.append(f"Sample {i}, position {j}: ID {perm_id} out of bounds")
 
-            assert len(errors) == 0, (
-                f"ID bound errors for degree {degree}:\n" + "\n".join(errors[:10])
+            assert len(errors) == 0, f"ID bound errors for degree {degree}:\n" + "\n".join(
+                errors[:10]
             )
 
     # ========== Length Distribution Tests ==========
@@ -303,7 +247,9 @@ class BaseIndividualGroupTest:
             dataset = self.load_individual_dataset(degree)
 
             errors = []
-            indices = random.sample(range(len(dataset)), min(500, len(dataset)))
+            # Seeded so a failure names the same rows on a rerun.
+            rng = random.Random(0)
+            indices = rng.sample(range(len(dataset)), min(500, len(dataset)))
 
             for idx in indices:
                 sample = dataset[idx]
@@ -311,11 +257,12 @@ class BaseIndividualGroupTest:
                 actual_length = len(input_ids)
                 if sample["sequence_length"] != actual_length:
                     errors.append(
-                        f"Index {idx}: sequence_length field {sample['sequence_length']} != actual {actual_length}"
+                        f"Index {idx}: sequence_length field "
+                        f"{sample['sequence_length']} != actual {actual_length}"
                     )
 
-            assert len(errors) == 0, (
-                f"Length inconsistencies for degree {degree}:\n" + "\n".join(errors[:5])
+            assert len(errors) == 0, f"Length inconsistencies for degree {degree}:\n" + "\n".join(
+                errors[:5]
             )
 
     def test_length_distribution(self):
@@ -334,9 +281,7 @@ class BaseIndividualGroupTest:
             # Check coverage
             unique_lengths = sorted(length_counts.keys())
             assert min(unique_lengths) >= 3, f"Minimum length {min(unique_lengths)} < 3"
-            assert max(unique_lengths) <= 1024, (
-                f"Maximum length {max(unique_lengths)} > 1024"
-            )
+            assert max(unique_lengths) <= 1024, f"Maximum length {max(unique_lengths)} > 1024"
 
             # Should have good coverage of different lengths or fixed length
             if len(unique_lengths) == 1 and unique_lengths[0] == 1024:
@@ -352,7 +297,8 @@ class BaseIndividualGroupTest:
                 for i in range(1, len(unique_lengths)):
                     gap = unique_lengths[i] - unique_lengths[i - 1]
                     assert gap <= 50, (
-                        f"Large gap {gap} between lengths {unique_lengths[i - 1]} and {unique_lengths[i]}"
+                        f"Large gap {gap} between lengths "
+                        f"{unique_lengths[i - 1]} and {unique_lengths[i]}"
                     )
 
     @pytest.mark.parametrize("max_len", [8, 16, 32, 64, 128, 256, 512, 1024])
@@ -373,7 +319,7 @@ class BaseIndividualGroupTest:
                         f"Sample {i} has length {filtered[i]['sequence_length']} > {max_len}"
                     )
 
-            assert len(errors) == 0, f"Length filtering failed:\n" + "\n".join(errors)
+            assert len(errors) == 0, "Length filtering failed:\n" + "\n".join(errors)
 
     # ========== Data Integrity Tests ==========
 
@@ -396,12 +342,17 @@ class BaseIndividualGroupTest:
                     duplicates.append(f"Duplicate at index {i}: {signature}")
                 seen.add(signature)
 
-            assert len(duplicates) == 0, (
-                f"Duplicates found for degree {degree}:\n" + "\n".join(duplicates[:5])
+            assert len(duplicates) == 0, f"Duplicates found for degree {degree}:\n" + "\n".join(
+                duplicates[:5]
             )
 
     def test_train_test_split_ratio(self):
-        """Test that train/test split is approximately 80/20."""
+        """Test the train share of the split.
+
+        Every published group ships 100,000 train and 20,000 test rows, a train
+        share of 0.833. The bound below is the pre-existing tolerance and is
+        kept as-is; it is wider than the published split needs.
+        """
         degrees = self.GROUP_CONFIG["degrees"]
 
         for degree in degrees[:3]:
@@ -412,7 +363,8 @@ class BaseIndividualGroupTest:
             train_ratio = len(train_dataset) / total
 
             assert 0.75 <= train_ratio <= 0.85, (
-                f"Degree {degree}: train ratio {train_ratio:.2f} outside expected range [0.75, 0.85]"
+                f"Degree {degree}: train ratio {train_ratio:.2f} outside "
+                f"expected range [0.75, 0.85]"
             )
 
     def test_no_train_test_leakage(self):
@@ -438,40 +390,57 @@ class BaseIndividualGroupTest:
                 if signature in train_signatures:
                     leaks.append(f"Test sample {i} found in train: {signature}")
 
-            assert len(leaks) == 0, f"Data leakage for degree {degree}:\n" + "\n".join(
-                leaks[:5]
-            )
+            assert len(leaks) == 0, f"Data leakage for degree {degree}:\n" + "\n".join(leaks[:5])
 
     # ========== Composition Correctness Tests ==========
 
+    @pytest.mark.network
+    @pytest.mark.slow
     def test_composition_correctness(self):
-        """Test that permutation compositions are mathematically correct."""
-        degrees = self.GROUP_CONFIG["degrees"]
+        """Verify published targets recompute correctly.
 
-        for degree in degrees[:2]:  # Test first 2 degrees
-            metadata = self.load_metadata(degree)
-            if not metadata:
-                continue  # Skip if no metadata available
+        Previously this silently skipped whenever ./datasets was absent, which
+        is always in a clean checkout, so it never checked anything.
 
-            dataset = self.load_individual_dataset(degree)
-            permutation_map = {
-                int(k): v for k, v in metadata.get("permutation_map", {}).items()
+        The permutations come from the published metadata, not from our
+        generators, so what is under test is the published artifact. Note that
+        for the abelian families (cyclic, klein, elementary abelian) both
+        composition orders agree, so this cannot distinguish the convention from
+        its reverse there; tests/bench/test_published_split.py carries the
+        discriminating control.
+        """
+        import json
+
+        import numpy as np
+        from huggingface_hub import hf_hub_download
+
+        from gdg.bench.compose import compose_sequence
+
+        for degree in self.GROUP_CONFIG["degrees"][:2]:
+            name = self.get_dataset_name(degree)
+            meta_path = hf_hub_download(
+                self.REPO_ID, f"data/{name}/metadata.json", repo_type="dataset"
+            )
+            with open(meta_path) as handle:
+                metadata = json.load(handle)
+            perms = {
+                int(k): np.asarray(v, dtype=np.int64)
+                for k, v in metadata["permutation_map"].items()
             }
 
+            dataset = self.load_individual_dataset(degree)
+            rng = random.Random(0)
+            indices = rng.sample(range(len(dataset)), min(100, len(dataset)))
+
             errors = []
-            indices = random.sample(range(len(dataset)), min(100, len(dataset)))
+            for index in indices:
+                sample = dataset[index]
+                ids = [int(x) for x in sample["input_sequence"].split()]
+                product = compose_sequence([perms[i] for i in ids], metadata["group_degree"])
+                if not np.array_equal(product, perms[int(sample["target"])]):
+                    errors.append(f"row {index}")
 
-            for idx in indices:
-                sample = dataset[idx]
-                input_ids = [int(x) for x in sample["input_sequence"].split()]
-                target_id = int(sample["target"])
-
-                if not self.verify_composition(input_ids, target_id, permutation_map):
-                    errors.append(f"Sample {idx}: {input_ids} -> {target_id}")
-
-            assert len(errors) == 0, (
-                f"Composition errors for degree {degree}:\n" + "\n".join(errors[:10])
-            )
+            assert not errors, f"{name}: composition errors at {errors[:10]}"
 
     # ========== Statistical Tests ==========
 
@@ -492,17 +461,15 @@ class BaseIndividualGroupTest:
             # Check coverage (should see most group elements as targets)
             coverage = len(target_counts) / group_order
 
-            # For large groups, we can't expect to see 50% of all elements in just 1000 samples
-            # Adjust expectation based on group size
-            if group_order > 1000:
-                # For large groups, expect to see at least 10% or 100 unique targets, whichever is smaller
-                expected_coverage = min(0.1, 100.0 / group_order)
-            else:
-                # For small groups, maintain the 50% expectation
-                expected_coverage = 0.5
+            # For large groups, we can't expect to see 50% of all elements in
+            # just 1000 samples, so scale the expectation with group size: at
+            # least 10%, or 100 unique targets, whichever is smaller. Small
+            # groups keep the 50% expectation.
+            expected_coverage = min(0.1, 100.0 / group_order) if group_order > 1000 else 0.5
 
             assert coverage >= expected_coverage, (
-                f"Poor target coverage {coverage:.2f} for degree {degree}, expected at least {expected_coverage:.2f}"
+                f"Poor target coverage {coverage:.2f} for degree {degree}, "
+                f"expected at least {expected_coverage:.2f}"
             )
 
             # Check for extreme imbalance
@@ -531,6 +498,4 @@ class BaseIndividualGroupTest:
 
             # Check coverage
             coverage = len(id_counts) / group_order
-            assert coverage >= 0.3, (
-                f"Poor input ID coverage {coverage:.2f} for degree {degree}"
-            )
+            assert coverage >= 0.3, f"Poor input ID coverage {coverage:.2f} for degree {degree}"

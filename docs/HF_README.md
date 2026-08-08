@@ -729,7 +729,10 @@ Configs with prime q were never affected and remain valid. If you have used thes
 - Permutation composition is defined below; the last element listed acts on the point first
 
 ### Dataset Statistics
-- **Train/Test Split**: 80/20 ratio for all groups
+- **Train/Test Split**: 100,000 train and 20,000 test rows for every group, a
+  train share of 0.833. Earlier revisions of this card said "80/20 ratio"; both
+  numbers were wrong, and every published `metadata.json` reports 100,000 and
+  20,000.
 - **Sequence Lengths**: Variable lengths from 3 to 1024 permutations per example
 - **File Format**: Apache Arrow for efficient data loading and memory mapping
 - **Total Size**: Varies by group order and maximum sequence length

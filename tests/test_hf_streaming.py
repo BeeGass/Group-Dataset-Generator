@@ -3,9 +3,10 @@
 Test loading individual datasets from HuggingFace in streaming mode.
 """
 
+import time
+
 import pytest
 from datasets import load_dataset
-import time
 
 
 class TestHuggingFaceStreaming:
@@ -35,21 +36,15 @@ class TestHuggingFaceStreaming:
     @pytest.mark.parametrize(
         "dataset_name,expected_order,expected_degree", TC0_EXAMPLES + NC1_EXAMPLES
     )
-    def test_streaming_individual_dataset(
-        self, dataset_name, expected_order, expected_degree
-    ):
+    def test_streaming_individual_dataset(self, dataset_name, expected_order, expected_degree):
         """Test streaming a specific individual dataset."""
         # Load dataset in streaming mode
         # Try loading with data_dir approach since configs might be misconfigured
         try:
-            dataset = load_dataset(
-                self.REPO_ID, name=dataset_name, split="train", streaming=True
-            )
-        except Exception as e:
+            dataset = load_dataset(self.REPO_ID, name=dataset_name, split="train", streaming=True)
+        except Exception:
             # Fallback to data_dir if name-based loading fails
-            print(
-                f"Warning: Loading with name='{dataset_name}' failed, trying data_dir approach"
-            )
+            print(f"Warning: Loading with name='{dataset_name}' failed, trying data_dir approach")
             dataset = load_dataset(
                 self.REPO_ID,
                 data_dir=f"data/{dataset_name}",
@@ -81,13 +76,9 @@ class TestHuggingFaceStreaming:
         """Test streaming with manual length filtering."""
         # Load S5 dataset in streaming mode
         try:
-            dataset = load_dataset(
-                self.REPO_ID, name="s5", split="train", streaming=True
-            )
-        except:
-            dataset = load_dataset(
-                self.REPO_ID, data_dir="data/s5", split="train", streaming=True
-            )
+            dataset = load_dataset(self.REPO_ID, name="s5", split="train", streaming=True)
+        except Exception:
+            dataset = load_dataset(self.REPO_ID, data_dir="data/s5", split="train", streaming=True)
 
         # Filter for short sequences
         short_sequences = dataset.filter(lambda x: x["sequence_length"] <= 32)
@@ -102,9 +93,7 @@ class TestHuggingFaceStreaming:
     def test_streaming_from_complexity_dirs(self):
         """Test streaming from TC0 and NC1 datasets."""
         # Test TC0 dataset (c5 is a TC^0 group)
-        tc0_dataset = load_dataset(
-            self.REPO_ID, name="c5", split="train", streaming=True
-        )
+        tc0_dataset = load_dataset(self.REPO_ID, name="c5", split="train", streaming=True)
 
         tc0_examples = list(tc0_dataset.take(3))
         if len(tc0_examples) == 0:
@@ -112,9 +101,7 @@ class TestHuggingFaceStreaming:
         assert all(ex["group_order"] == 5 for ex in tc0_examples)
 
         # Test NC1 dataset (a5 is an NC^1 group)
-        nc1_dataset = load_dataset(
-            self.REPO_ID, name="a5", split="train", streaming=True
-        )
+        nc1_dataset = load_dataset(self.REPO_ID, name="a5", split="train", streaming=True)
 
         nc1_examples = list(nc1_dataset.take(3))
         if len(nc1_examples) == 0:
@@ -139,9 +126,7 @@ class TestHuggingFaceStreaming:
         elapsed_time = time.time() - start_time
 
         if len(examples) == 0:
-            pytest.skip(
-                "Performance test dataset (s7) appears to be empty on HuggingFace"
-            )
+            pytest.skip("Performance test dataset (s7) appears to be empty on HuggingFace")
 
         # Should be fast (under 30 seconds even with network latency)
         assert elapsed_time < 30, f"Streaming took too long: {elapsed_time:.2f}s"

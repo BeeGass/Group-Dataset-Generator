@@ -28,11 +28,16 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 README = REPO_ROOT / "README.md"
 HF_README = REPO_ROOT / "docs" / "HF_README.md"
 ARCHITECTURE = REPO_ROOT / "docs" / "ARCHITECTURE.md"
+CONTRIBUTING = REPO_ROOT / "docs" / "CONTRIBUTING.md"
 
 # Documents stating the convention in full, the class counts, and the v1
 # erratum: the repo README and the published dataset card.
 DOCS = [README, HF_README]
-ALL_DOCS = [README, HF_README, ARCHITECTURE]
+# Every document a contributor or user is expected to act on. CONTRIBUTING is
+# here because it tells people what code to write: it once instructed them to
+# import a module that no longer exists and to register groups in a file this
+# repo deleted, so following it produced a generator that could not import.
+ALL_DOCS = [README, HF_README, ARCHITECTURE, CONTRIBUTING]
 
 
 def _doc_id(path: Path) -> str:
