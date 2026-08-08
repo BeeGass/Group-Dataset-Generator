@@ -52,6 +52,7 @@ import pytest
 from gdg.generators.frobenius import FrobeniusGroupGenerator
 from gdg.generators.mathieu import MathieuGroupGenerator
 from gdg.generators.psl import PSLGroupGenerator
+from gdg.generators.quaternion import QuaternionGroupGenerator
 
 # (name, factory, expected sha256 of the element table, group order, degree)
 #
@@ -64,13 +65,21 @@ from gdg.generators.psl import PSLGroupGenerator
 # so the hash pins the *published* ordering rather than merely whatever the code
 # happened to produce. A failure means published targets are now wrong.
 #
-# CURRENT-BEHAVIOUR-ONLY -- psl2_4, psl2_8, psl2_9 and psl3_4. Task 5 corrected
-# their generating set, so their v1 published data is void by design and
-# checking these four against it would fail, correctly. Their hashes were
-# derived from HEAD alone and pin nothing but today's ordering. Each entry
-# repeats this. Do not read a failure on one of them as "the published map was
-# right" -- there is no published map for them worth reconciling with until they
-# are regenerated.
+# CURRENT-BEHAVIOUR-ONLY -- psl2_4, psl2_8, psl2_9, psl3_4, and the three
+# quaternion groups q8, q16, q32. Task 5 corrected the PSL generating set, and
+# the 2026-08 audit fix corrected the quaternion twist (the shipped generator
+# satisfied b^2 = 1 and enumerated D4/D8/D16), so v1 published data for all
+# seven is void by design and checking them against it would fail, correctly.
+# Their hashes were derived from HEAD alone and pin nothing but today's
+# ordering. Each entry repeats this. Do not read a failure on one of them as
+# "the published map was right" -- there is no published map for them worth
+# reconciling with until they are regenerated.
+#
+# The quaternion entries are not set-materialised (their ordering is loop
+# order, not set-iteration order), but they are pinned here for the same
+# reason as the repaired PSL groups: they are the other family whose v2
+# tables replace defective published data, and these hashes are the public
+# contract v2 targets will index into.
 CASES = [
     (
         "f20",
@@ -219,6 +228,32 @@ CASES = [
         "437fbc2d511eeae4552e5a6ac9d2ea7d6cbef768548952492782bb5a88455e49",
         372000,
         31,
+    ),
+    # CURRENT-BEHAVIOUR-ONLY: the corrected quaternion tables (see the module
+    # docstring). v1 published q8/q16/q32 permutation_maps hold D4/D8/D16 and
+    # are void by design; these hashes pin the true Q_{2^k} orderings that v2
+    # targets will be indices into. tests/generators/test_quaternion.py pins
+    # the invariant (exactly one involution) that separates them from v1.
+    (
+        "q8",
+        lambda: QuaternionGroupGenerator(k=3),
+        "6f10a8ad29c00987c1b909f0ff517ac1fadf6f12c424f3a9a7053e2656758396",
+        8,
+        8,
+    ),
+    (
+        "q16",
+        lambda: QuaternionGroupGenerator(k=4),
+        "f51a558797f275a7a8fba0b6e0509974a42f22aca2ecda7648b8653b8a21b8be",
+        16,
+        16,
+    ),
+    (
+        "q32",
+        lambda: QuaternionGroupGenerator(k=5),
+        "1de5e7aa189d94a99c5b874e0912351d58fda5b147cf3fbe0299e8bf64708f1b",
+        32,
+        32,
     ),
 ]
 

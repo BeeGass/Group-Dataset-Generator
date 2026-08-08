@@ -1,150 +1,138 @@
-#!/usr/bin/env python3
-"""
-Exhaustive tests for individual quaternion group datasets (Q8, Q16, Q32).
+"""The quaternion generator must build Q_{2^k}, not another 2-group of that order.
+
+Until 2026-08 this generator satisfied ``b^2 = 1`` instead of
+``b^2 = a^(2^(k-2))``, which is the dihedral relation: q8/q16/q32 enumerated
+D4/D8/D16 in their regular representations, in the code and in the published
+v1 data. Order and degree matched, every composition was internally
+consistent, and no test computed a single element order - which is exactly how
+it survived. The invariant that separates Q_{2^k} from the dihedral,
+semidihedral and modular groups of the same order is the involution count: a
+generalized quaternion group has exactly ONE element of order 2. These tests
+pin that invariant, the full defining presentation, and the element-order
+spectrum, from the constructed permutations alone.
 """
 
+from collections import Counter
+
+import numpy as np
 import pytest
 
-from ..test_base_individual import BaseIndividualGroupTest
+from gdg.bench import registry
+from gdg.bench.compose import compose_sequence
+from gdg.bench.groups import build_elements
+from gdg.bench.table import build_index
 
-# Hub-backed: every test in this module resolves its data through
-# BaseIndividualGroupTest.load_individual_dataset. See that module's
-# docstring for why, and for how to re-check the marker.
-pytestmark = pytest.mark.network
+QUATERNION_GROUPS = [("q8", 3), ("q16", 4), ("q32", 5)]
 
 
-class TestQuaternionIndividual(BaseIndividualGroupTest):
-    """Exhaustive tests for individual quaternion group datasets."""
+def _element_order(perm: np.ndarray) -> int:
+    """Multiplicative order of a permutation in one-line notation."""
+    degree = len(perm)
+    current = perm
+    order = 1
+    while not np.array_equal(current, np.arange(degree)):
+        current = current[perm]
+        order += 1
+    return order
 
-    GROUP_TYPE = "quaternion"
-    GROUP_CONFIG = {
-        "degrees": [8, 16, 32],
-        "orders": {
-            8: 8,  # Q8 - quaternion group of order 8
-            16: 16,  # Q16 - generalized quaternion group of order 16
-            32: 32,  # Q32 - generalized quaternion group of order 32
-        },
-        "prefix": "Q",
-    }
 
-    # Override to test all quaternion group degrees
-    @pytest.mark.parametrize("degree", [8, 16, 32])
-    def test_group_properties(self, degree):
-        """Test group properties for each quaternion degree."""
-        super().test_group_properties(degree)
+@pytest.mark.parametrize(("name", "k"), QUATERNION_GROUPS)
+def test_order_and_degree(name: str, k: int) -> None:
+    elements = build_elements(registry.get(name))
+    assert len(elements) == 2**k
+    assert all(len(p) == 2**k for p in elements)
 
-    def test_quaternion_orders_power_of_2(self):
-        """Test that quaternion groups have order 2^n."""
-        for degree in self.GROUP_CONFIG["degrees"]:
-            dataset = self.load_individual_dataset(degree)
 
-            # Check that order is a power of 2
-            order = dataset[0]["group_order"]
-            assert order == degree
-            assert (order & (order - 1)) == 0  # Check if power of 2
-            assert order >= 8  # Minimum order is 8
+@pytest.mark.parametrize(("name", "k"), QUATERNION_GROUPS)
+def test_exactly_one_involution(name: str, k: int) -> None:
+    """THE quaternion invariant. D_(2^(k-1)) has 2^(k-1)+1 involutions."""
+    elements = build_elements(registry.get(name))
+    involutions = [p for p in elements if _element_order(p) == 2]
+    assert len(involutions) == 1, (
+        f"{name} has {len(involutions)} involutions; Q_(2^{k}) must have exactly 1. "
+        f"More than one means the group is dihedral/semidihedral/modular, not quaternion."
+    )
 
-    def test_q8_fundamental_properties(self):
-        """Test fundamental properties of Q8."""
-        dataset = self.load_individual_dataset(8)
 
-        # Q8 = {±1, ±i, ±j, ±k} with Hamilton's quaternion relations
-        # i² = j² = k² = ijk = -1
-        assert dataset[0]["group_order"] == 8
+@pytest.mark.parametrize(("name", "k"), QUATERNION_GROUPS)
+def test_element_order_spectrum(name: str, k: int) -> None:
+    """Q_{2^k}: one identity, one involution, every outer element order 4.
 
-        # Q8 is the smallest non-abelian group where every subgroup is normal
-        # It's also the smallest Hamiltonian group (non-abelian with all subgroups normal)
+    Spectra: Q8 {1:1, 2:1, 4:6}; Q16 {1:1, 2:1, 4:10, 8:4};
+    Q32 {1:1, 2:1, 4:18, 8:4, 16:8}. Derived from the presentation: a^j has
+    order (2^(k-1))/gcd(j, 2^(k-1)) and every a^j b squares to the central
+    involution a^(2^(k-2)), hence has order 4.
+    """
+    m = 2 ** (k - 1)
+    # Cyclic part: a^j has order m / gcd(j, m). Outer part: all m elements
+    # a^j b have order 4, because each squares to the central involution.
+    expected: Counter[int] = Counter({1: 1})
+    for j in range(1, m):
+        expected[m // int(np.gcd(j, m))] += 1
+    expected[4] += m
+    elements = build_elements(registry.get(name))
+    actual = Counter(_element_order(p) for p in elements)
+    assert dict(actual) == dict(expected)
 
-    def test_non_abelian_property(self):
-        """Test that quaternion groups are non-abelian."""
-        for degree in self.GROUP_CONFIG["degrees"]:
-            dataset = self.load_individual_dataset(degree)
 
-            # All quaternion groups are non-abelian
-            # They have the presentation:
-            # Q_{2^n} = <a, b | a^{2^{n-1}} = 1, b² = a^{2^{n-2}}, bab^{-1} = a^{-1}>
-            assert len(dataset) > 0
-            assert dataset[0]["group_degree"] == degree
+@pytest.mark.parametrize(("name", "k"), QUATERNION_GROUPS)
+def test_presentation_relations(name: str, k: int) -> None:
+    """a = element 1, b = element 2^(k-1): a^m = 1, b^2 = a^(m/2), bab^-1 = a^-1."""
+    m = 2 ** (k - 1)
+    elements = build_elements(registry.get(name))
+    a, b = elements[1], elements[m]
+    degree = len(a)
 
-    def test_center_structure(self):
-        """Test center structure of quaternion groups."""
-        # The center of Q_{2^n} has order 2 and consists of {1, -1}
+    assert _element_order(a) == m
+    a_half = compose_sequence([a] * (m // 2), degree)
+    assert np.array_equal(compose_sequence([b, b], degree), a_half)
+    a_inverse = np.argsort(a)
+    b_inverse = np.argsort(b)
+    assert np.array_equal(compose_sequence([b, a, b_inverse], degree), a_inverse)
 
-        for degree in self.GROUP_CONFIG["degrees"]:
-            dataset = self.load_individual_dataset(degree)
 
-            # The center Z(Q_{2^n}) = {1, a^{2^{n-2}}} ≅ Z₂
-            # This is a mathematical property we're acknowledging
-            assert dataset[0]["group_order"] == degree
+@pytest.mark.parametrize(("name", "k"), QUATERNION_GROUPS)
+def test_left_regular_layout(name: str, k: int) -> None:
+    """Element i acts by left multiplication on the indexed group itself.
 
-    def test_cyclic_subgroups(self):
-        """Test that quaternion groups have cyclic subgroups."""
-        # Every proper subgroup of a quaternion group is cyclic
+    With indices a^j -> j and a^j b -> m + j, left multiplication by element i
+    must send index of x to index of (element i) * x; in particular column 0
+    (the image of the identity's index) recovers the element's own index.
+    """
+    elements = build_elements(registry.get(name))
+    index_of = build_index(elements)
+    for i, perm in enumerate(elements):
+        assert perm[0] == i
 
-        dataset_8 = self.load_individual_dataset(8)
+    # L_g . L_h = L_(g*h): composing two rows lands on the row of the product.
+    degree = len(elements[0])
+    for i in (0, 1, len(elements) // 2, len(elements) - 1):
+        for j in (0, 1, len(elements) // 2, len(elements) - 1):
+            product = compose_sequence([elements[i], elements[j]], degree)
+            assert tuple(int(x) for x in product) in index_of
 
-        # Q8 has:
-        # - One subgroup of order 1: {1}
-        # - One subgroup of order 2: {1, -1}
-        # - Three subgroups of order 4: <i>, <j>, <k>
-        # - No subgroups of order 8 (since Q8 itself is not cyclic)
 
-        assert dataset_8[0]["group_order"] == 8
+@pytest.mark.parametrize(("name", "k"), QUATERNION_GROUPS)
+def test_closure_identity_inverses(name: str, k: int) -> None:
+    """Exhaustive group axioms; the groups are tiny."""
+    elements = build_elements(registry.get(name))
+    degree = len(elements[0])
+    table = {tuple(int(x) for x in p) for p in elements}
+    assert tuple(range(degree)) in table
+    for p in elements:
+        assert tuple(int(x) for x in np.argsort(p)) in table
+        for q in elements:
+            assert tuple(int(x) for x in compose_sequence([p, q], degree)) in table
 
-    def test_presentation_relations(self):
-        """Test presentation relations for quaternion groups."""
-        # Q_{2^n} has specific presentation relations
 
-        for degree in [8, 16]:
-            dataset = self.load_individual_dataset(degree)
-
-            # Sample some compositions
-            short_sequences = []
-            for i in range(min(50, len(dataset))):
-                if dataset[i]["sequence_length"] <= 4:
-                    short_sequences.append(dataset[i])
-
-            # All elements should be in valid range
-            for sample in short_sequences:
-                input_ids = [int(x) for x in sample["input_sequence"].split()]
-                target_id = int(sample["target"])
-                assert all(0 <= x < degree for x in input_ids)
-                assert 0 <= target_id < degree
-
-    def test_generalized_quaternion_pattern(self):
-        """Test pattern in generalized quaternion groups."""
-        # Q_{2^n} for n ≥ 3 follows a specific pattern
-
-        orders = []
-        for degree in self.GROUP_CONFIG["degrees"]:
-            dataset = self.load_individual_dataset(degree)
-            orders.append(dataset[0]["group_order"])
-
-        # Check that orders double each time
-        for i in range(1, len(orders)):
-            assert orders[i] == 2 * orders[i - 1]
-
-    def test_dicyclic_group_property(self):
-        """Test that quaternion groups are dicyclic groups."""
-        # Quaternion groups are special cases of dicyclic groups
-        # Dic_n = Q_{4n} when n is a power of 2
-
-        for degree in self.GROUP_CONFIG["degrees"]:
-            dataset = self.load_individual_dataset(degree)
-
-            # Dicyclic groups have a cyclic subgroup of index 2
-            # For Q_{2^n}, this is the subgroup generated by 'a'
-            assert dataset[0]["group_type"] == "quaternion"
-
-    @pytest.mark.parametrize("n", [8, 16])
-    def test_element_orders(self, n):
-        """Test orders of elements in quaternion groups."""
-        dataset = self.load_individual_dataset(n)
-
-        # In Q_{2^n}:
-        # - Identity has order 1
-        # - One element has order 2 (the central element -1)
-        # - Other elements have order 4 or 2^{n-1}
-
-        assert dataset[0]["group_degree"] == n
-        assert dataset[0]["group_order"] == n
+@pytest.mark.parametrize(("name", "k"), QUATERNION_GROUPS)
+def test_not_the_dihedral_group(name: str, k: int) -> None:
+    """Regression against the shipped defect: no outer element may square to 1."""
+    m = 2 ** (k - 1)
+    elements = build_elements(registry.get(name))
+    degree = len(elements[0])
+    identity = np.arange(degree)
+    outer_squares = [compose_sequence([p, p], degree) for p in elements[m:]]
+    assert not any(np.array_equal(square, identity) for square in outer_squares), (
+        f"an a^i b element of {name} is an involution: that is D_{m}, not Q_{2 * m}"
+    )
