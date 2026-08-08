@@ -47,6 +47,43 @@ def _task() -> Task:
     )
 
 
+def _make_task(
+    task_id: str, factors: tuple[int, ...], target: int, prompt: str, answer: str
+) -> Task:
+    """Build a task, deriving the two fields that must agree with the others."""
+    return Task(
+        id=task_id,
+        length=len(factors),
+        input=factors,
+        target=target,
+        prompt=prompt,
+        answer=answer,
+        prompt_chars=len(prompt),
+    )
+
+
+def _distinct_tasks() -> list[Task]:
+    """Four tasks differing in every field, so a misordered read cannot pass.
+
+    Repeating one fixture would let a reader that drops, duplicates, or reorders
+    records still compare equal. Each task here is also correct against
+    ``_manifest()``, where element 0 is the identity and element 1 is the
+    3-cycle (0 1 2), which has order 3 -- these are worked examples, not filler.
+    """
+    return [
+        _make_task("s3/len3/0000", (1, 1, 1), 0, _PROMPT, "()"),
+        _make_task("s3/len2/0001", (0, 1), 1, "Compute () . (0 1 2) in S3.", "(0 1 2)"),
+        _make_task(
+            "s3/len4/0002",
+            (1, 1, 1, 1),
+            1,
+            "Compute (0 1 2) . (0 1 2) . (0 1 2) . (0 1 2) in S3.",
+            "(0 1 2)",
+        ),
+        _make_task("s3/len2/0003", (0, 0), 0, "Compute () . () in S3.", "()"),
+    ]
+
+
 def test_round_trip(tmp_path):
     path = tmp_path / "tasks.jsonl"
     write_tasks(path, _manifest(), [_task()])
@@ -94,11 +131,59 @@ def test_malformed_json_is_rejected(tmp_path):
         read_tasks(path)
 
 
-def test_reading_is_streaming(tmp_path):
-    """read_tasks must not materialise every task before yielding the first."""
-    import collections.abc
+def test_read_tasks_is_lazy_not_merely_an_iterator(tmp_path) -> None:
+    """Laziness, proven by observable behaviour rather than by isinstance.
 
+    isinstance(tasks, Iterator) passes for iter([...]) over a fully
+    materialised list, so it cannot distinguish a streaming reader from an
+    eager one. Corrupting a later line does: an eager reader raises during
+    read_tasks, a lazy one yields the earlier tasks first.
+    """
     path = tmp_path / "tasks.jsonl"
-    write_tasks(path, _manifest(), [_task()] * 3)
+    written = _distinct_tasks()[:3]
+    write_tasks(path, _manifest(), written)
+
+    lines = path.read_text().splitlines()
+    lines[3] = "{not json"  # line 1 is the manifest, so line 4 is the third task
+    path.write_text("\n".join(lines) + "\n")
+
+    manifest, tasks = read_tasks(path)  # must not raise
+    assert manifest.group == "s3"
+    assert next(tasks) == written[0]  # first task arrives
+    assert next(tasks) == written[1]  # second arrives
+    with pytest.raises(TaskFileError, match="line 4"):
+        next(tasks)  # error surfaces only on demand
+
+
+def test_multiple_tasks_round_trip_in_order(tmp_path) -> None:
+    """Reading past the first record.
+
+    _iter_tasks consumes the manifest with readline() and then iterates the
+    same handle. Mixing the two is a read-ahead hazard worth pinning, and no
+    other test reads back more than one task.
+    """
+    path = tmp_path / "tasks.jsonl"
+    written = _distinct_tasks()[:3]
+    write_tasks(path, _manifest(), written)
     _, tasks = read_tasks(path)
-    assert isinstance(tasks, collections.abc.Iterator)
+    assert list(tasks) == written
+
+
+def test_malformed_task_reports_its_own_file_line_number(tmp_path) -> None:
+    """Line numbers must stay correct deep into the file, not just at the start.
+
+    Line 1 is the manifest, so the fourth task record sits on file line 5. The
+    number is the physical line, not the task's ordinal.
+    """
+    path = tmp_path / "tasks.jsonl"
+    written = _distinct_tasks()  # four tasks, on file lines 2 through 5
+    write_tasks(path, _manifest(), written)
+
+    lines = path.read_text().splitlines()
+    lines[4] = "{not json"
+    path.write_text("\n".join(lines) + "\n")
+
+    _, tasks = read_tasks(path)
+    assert [next(tasks) for _ in range(3)] == written[:3]
+    with pytest.raises(TaskFileError, match="line 5"):
+        next(tasks)
