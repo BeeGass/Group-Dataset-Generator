@@ -1,10 +1,11 @@
 """Command-line interface for the group-composition benchmark.
 
-Three subcommands cover the whole workflow: ``groups`` to see what is available,
-``generate`` to produce a task file, and ``verify`` to check one. Everything
-below this module raises :class:`~gdg.bench.errors.GdgError`; this is the one
-place that catches it, turning a domain failure into a one-line message and an
-exit code rather than a traceback.
+Four subcommands cover the whole workflow: ``groups`` to see what is available,
+``generate`` to produce a task file, ``verify`` to check one, and ``export-hf``
+to write the same content in the published corpus layout. Everything below this
+module raises :class:`~gdg.bench.errors.GdgError`; this is the one place that
+catches it, turning a domain failure into a one-line message and an exit code
+rather than a traceback.
 
 Exit codes are the contract for scripting:
 
@@ -38,13 +39,20 @@ __all__ = ["main"]
 def _lengths(raw: str) -> list[int]:
     """Parse ``--lengths`` into distinct positive lengths, in the order given.
 
-    De-duplication belongs here rather than in
-    :func:`~gdg.bench.generate.generate_tasks`, which iterates the lengths it is
-    handed and derives each task id from ``(group, length, position)``. Asking
-    it for ``4,4`` would therefore produce two records sharing the id
-    ``<group>/len4/0000``, and a file whose ids are not unique cannot be scored
-    per task. Order is preserved because a sweep reads as the ladder it was
-    asked for; sorting would silently reorder the manifest.
+    :func:`~gdg.bench.generate.generate_tasks` refuses a repeated length,
+    raising :class:`ValueError`: a task id is ``{group}/len{length}/{position}``,
+    so ``4,4`` would yield two records under ``<group>/len4/0000`` and a file
+    whose ids are not unique cannot be scored per task. The library is right to
+    reject an incoherent request. ``--lengths 4,4,8`` typed at a shell is not
+    incoherent, though - it plainly means ``4,8`` - so the CLI normalises it
+    here, at the boundary where the intent is obvious, and the library never
+    sees a request it would have to refuse. That division matters because
+    :func:`main` catches only :class:`~gdg.bench.errors.GdgError` and
+    :class:`OSError`: passing the duplicate through would surface the rejection
+    as a traceback rather than as a usage error.
+
+    Order is preserved because a sweep reads as the ladder it was asked for;
+    sorting would silently reorder the manifest.
 
     Args:
         raw: The raw flag value, e.g. ``"4,8,16"``.
@@ -187,6 +195,44 @@ def _cmd_generate(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_export_hf(args: argparse.Namespace) -> int:
+    """Run the ``export-hf`` subcommand.
+
+    A dump is a directory rather than a file, so a selector naming one group
+    writes into ``--out`` itself, and a selector expanding to several writes one
+    subdirectory per group beneath it.
+
+    Args:
+        args: Parsed arguments.
+
+    Returns:
+        The exit code, always 0 - every failure below raises.
+
+    Raises:
+        UnknownGroupError: If the selector matches no group, or a matched
+            group's family has no registered generator.
+        GroupNotClosedError: If a composition escapes the element set.
+        OSError: If the output cannot be written.
+    """
+    # Deferred: importing gdg.bench.export_hf pulls in `datasets`, which costs a
+    # second or two. The other three subcommands never need it and should not
+    # pay for it.
+    from gdg.bench.export_hf import export_group
+
+    group: str = args.group
+    train: int = args.train
+    test: int = args.test
+    seed: int = args.seed
+    out = Path(args.out)
+
+    specs = registry.selectors([group])
+    for spec in specs:
+        destination = out if len(specs) == 1 else out / spec.name
+        export_group(spec, train, test, seed, destination)
+        print(f"exported {spec.name} to {destination}")
+    return 0
+
+
 def _cmd_verify(args: argparse.Namespace) -> int:
     """Run the ``verify`` subcommand.
 
@@ -261,6 +307,25 @@ def _build_parser() -> argparse.ArgumentParser:
         help="also confirm the manifest's table hash against this package",
     )
     verify.set_defaults(func=_cmd_verify)
+
+    export = subparsers.add_parser("export-hf", help="write the corpus dump layout")
+    export.add_argument(
+        "--group", required=True, help="group name, 'all', 'tc0', 'nc1', or 'degree<N>'"
+    )
+    # The published split sizes, which are 100000/20000 and not the 20000/20000
+    # the v1 dataset card claimed.
+    export.add_argument(
+        "--train", type=_positive_int, default=100000, help="rows in the train split"
+    )
+    export.add_argument("--test", type=_positive_int, default=20000, help="rows in the test split")
+    export.add_argument("--seed", type=int, default=0)
+    export.add_argument(
+        "--out",
+        required=True,
+        help="output directory, holding one subdirectory per group when the selector "
+        "expands to several",
+    )
+    export.set_defaults(func=_cmd_export_hf)
 
     return parser
 
