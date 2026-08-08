@@ -1,0 +1,39 @@
+name: nightly
+
+# The network suites download the published HuggingFace artifact at a pinned
+# revision. They cost minutes of transfer and their failures mean the Hub or
+# the published dataset drifted, not that a commit is broken - so they belong
+# on a schedule, not in the path of a pull request.
+#
+# GitHub only runs scheduled workflows from the default branch, so this file
+# has no effect until it reaches main.
+on:
+  schedule:
+    # 06:17 UTC: off the hour, where scheduled-run queues are shortest.
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  network-validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Sync environment
+        run: uv sync --locked
+      - name: Full suite including network and slow
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+          HF_HUB_DISABLE_TELEMETRY: "1"
+          # Optional. The dataset is public, so anonymous reads work; a token
+          # only raises the rate limit. An unset secret expands to an empty
+          # string, which huggingface_hub reads as no token.
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: uv run pytest tests -q

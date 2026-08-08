@@ -1,26 +1,53 @@
 name: ci
 
+# Every branch's own pushes and every pull request. `dev` is the integration
+# branch, so its pushes must be checked as hard as main's: main only ever
+# receives what dev already contains.
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
+  workflow_dispatch:
+
+# A newer push to the same ref makes the older run's verdict irrelevant.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   checks:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.11 is the floor pyproject declares, 3.14 is what the project is
+        # developed on, 3.12 is what CI targeted before this matrix existed.
+        # A declared floor that is never built is a floor that silently rises
+        # the first time someone writes 3.12-only syntax.
+        python-version: ["3.11", "3.12", "3.14"]
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
+          enable-cache: true
+      # --locked, not --frozen: it additionally fails when pyproject.toml has
+      # moved on from uv.lock, which is the drift that makes a green CI run
+      # meaningless.
       - name: Sync environment
-        run: uv sync --frozen
+        run: uv sync --locked
+      # Tools come from the locked environment rather than `uvx`, so a ruff
+      # release cannot turn CI red without a commit that says so.
       - name: Lint
         run: |
-          uvx ruff check gdg tests examples
-          uvx ruff format --check gdg tests examples
+          uv run ruff check gdg tests examples scripts
+          uv run ruff format --check gdg tests examples scripts
       - name: Type-check (ty, the enforced scope)
-        run: uvx ty check gdg/bench gdg/generators tests/bench
+        run: uv run ty check gdg/bench gdg/generators tests/bench
       - name: Type-check (mypy)
         run: uv run mypy
       - name: Tests (offline subset)
@@ -28,21 +55,20 @@ jobs:
           PYTHONDONTWRITEBYTECODE: "1"
         run: uv run pytest tests -m "not network and not slow" -q
 
-  # The network suites validate the published HuggingFace artifact at a pinned
-  # revision. Scheduled rather than per-push: they cost minutes of downloads
-  # and their failures indicate Hub or artifact drift, not a broken commit.
-  network-validation:
+  # Branch protection names the checks it requires as fixed strings, and a
+  # matrix leg's name embeds its parameters ("checks (3.11)"). Requiring the
+  # legs directly means adding or renaming a Python version silently drops a
+  # required check. Protection points at this aggregate instead, which is why
+  # it runs even when the matrix fails.
+  ci-ok:
+    if: always()
+    needs: [checks]
     runs-on: ubuntu-latest
-    if: github.event_name == 'push'
-    continue-on-error: true
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
-        with:
-          python-version: "3.12"
-      - name: Sync environment
-        run: uv sync --frozen
-      - name: Full suite including network and slow
+      - name: Verify the checks matrix succeeded
         env:
-          PYTHONDONTWRITEBYTECODE: "1"
-        run: uv run pytest tests -q
+          RESULT: ${{ needs.checks.result }}
+        run: |
+          echo "checks: $RESULT"
+          test "$RESULT" = "success"

@@ -1,0 +1,40 @@
+name: branch-policy
+
+# The rule branch protection cannot express on its own: protection can require
+# a pull request into main, but not say where that pull request may come from.
+# This check supplies the missing half, so main only ever advances by merging
+# dev. Make it a required status check on main or it is only advisory.
+on:
+  pull_request:
+    branches: [main]
+    # `edited` fires when a pull request's base branch is changed, which is the
+    # one way an already-open branch could otherwise be retargeted at main
+    # after this check has passed.
+    types: [opened, reopened, edited, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  pr-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: main accepts pull requests from dev only
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_REPO: ${{ github.repository }}
+        run: |
+          # The repository check matters: a fork is free to name its own branch
+          # "dev", and that branch has not been through this repository's CI.
+          if [ "$HEAD_REPO" = "$BASE_REPO" ] && [ "$HEAD_REF" = "dev" ]; then
+            echo "Source is $HEAD_REPO:$HEAD_REF - allowed."
+            exit 0
+          fi
+          echo "::error::main only accepts pull requests from ${BASE_REPO}:dev."
+          echo "This pull request comes from ${HEAD_REPO}:${HEAD_REF}."
+          echo
+          echo "Retarget it at dev (Edit, then change the base branch), land it"
+          echo "there, and open a separate dev -> main pull request to release."
+          exit 1
