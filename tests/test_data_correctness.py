@@ -10,6 +10,13 @@ from pathlib import Path
 import pytest
 from datasets import load_dataset
 
+# Hub-backed. Unlike the tests/generators modules this one uses the
+# `name=<config>` form of load_dataset, which a populated HF_HOME can satisfy
+# with the Hub unreachable - so HF_HUB_OFFLINE=1 alone makes this module look
+# offline-safe when it is not. With an empty HF_HOME all 18 tests fail. See
+# tests/test_base_individual.py for the full note.
+pytestmark = pytest.mark.network
+
 
 class TestDataCorrectness:
     """Test the mathematical correctness of all datasets."""

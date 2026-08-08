@@ -7,6 +7,11 @@ import pytest
 
 from ..test_base_individual import BaseIndividualGroupTest
 
+# Hub-backed: every test in this module resolves its data through
+# BaseIndividualGroupTest.load_individual_dataset. See that module's
+# docstring for why, and for how to re-check the marker.
+pytestmark = pytest.mark.network
+
 
 class TestDihedralIndividual(BaseIndividualGroupTest):
     """Exhaustive tests for individual dihedral group datasets."""

@@ -11,6 +11,11 @@ from ..test_base_individual import BaseIndividualGroupTest
 class TestMathieuIndividual(BaseIndividualGroupTest):
     """Exhaustive tests for individual Mathieu group datasets."""
 
+    # Hub-backed, so the marker sits on the class rather than the module: the
+    # generator tests in TestMathieuGenerators below run offline and must stay
+    # in the default suite. See tests/test_base_individual.py.
+    pytestmark = pytest.mark.network
+
     GROUP_TYPE = "mathieu"
     GROUP_CONFIG = {
         "degrees": [11, 12],
@@ -160,6 +165,17 @@ class TestMathieuIndividual(BaseIndividualGroupTest):
 
             # These groups sparked the classification of finite simple groups
             assert dataset[0]["group_type"] == "mathieu"
+
+
+class TestMathieuGenerators:
+    """Tests that build M11 and M12 locally and never touch the Hub.
+
+    These are deliberately kept out of TestMathieuIndividual so that the
+    ``network`` marker on that class does not hide them: M12 is not enumerated
+    anywhere else in the offline suite. ``tests/bench/test_groups.py`` and
+    ``tests/generators/test_element_ordering.py`` both cover M11, and the
+    latter documents that it omits M12 for size.
+    """
 
     def test_generator_correctness(self):
         """Test that the generators for M11 and M12 are correct."""

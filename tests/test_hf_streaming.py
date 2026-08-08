@@ -8,6 +8,10 @@ import time
 import pytest
 from datasets import load_dataset
 
+# Hub-backed: every test streams from the published dataset. See
+# tests/test_base_individual.py for how the marker was verified.
+pytestmark = pytest.mark.network
+
 
 class TestHuggingFaceStreaming:
     """Test streaming individual datasets from HuggingFace."""

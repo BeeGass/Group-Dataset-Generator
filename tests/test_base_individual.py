@@ -2,6 +2,28 @@
 """
 Base test class for testing individual permutation group datasets.
 Provides comprehensive testing framework for all group types.
+
+Every subclass of ``BaseIndividualGroupTest`` needs network access, and each
+such module therefore carries ``pytestmark = pytest.mark.network``.
+
+The reason is ``load_individual_dataset`` below: it reads from a local
+``./datasets`` directory only when one exists, and falls back to
+``load_dataset(REPO_ID, data_dir=...)`` otherwise. No such directory exists in
+a clean checkout, and the ``data_dir=`` form needs a repo file listing that no
+local cache can satisfy, so the fallback is what actually runs.
+
+That fallback is easy to mistake for offline-safe, because a populated
+``HF_HOME`` makes the sibling ``name=<config>`` form in
+``tests/test_data_correctness.py`` succeed with the Hub unreachable. The marker
+placement here was therefore decided by running each module with an *empty*
+``HF_HOME`` and ``HF_HUB_OFFLINE=1``, which is the only configuration that
+distinguishes "offline-safe" from "already downloaded". Re-check that way
+before adding or removing a ``network`` marker, not with ``HF_HUB_OFFLINE=1``
+alone.
+
+This module defines no tests of its own: ``BaseIndividualGroupTest`` does not
+match pytest's ``Test*`` collection prefix, so it is never collected directly
+and needs no marker itself.
 """
 
 import random

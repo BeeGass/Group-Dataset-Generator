@@ -9,6 +9,11 @@ import pytest
 
 from ..test_base_individual import BaseIndividualGroupTest
 
+# Hub-backed: every test in this module resolves its data through
+# BaseIndividualGroupTest.load_individual_dataset. See that module's
+# docstring for why, and for how to re-check the marker.
+pytestmark = pytest.mark.network
+
 
 class TestAlternatingIndividual(BaseIndividualGroupTest):
     """Exhaustive tests for individual alternating group datasets A3 through A9."""
