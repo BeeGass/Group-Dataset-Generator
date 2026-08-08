@@ -794,7 +794,8 @@ def test_export_first_row_matches_pinned_values() -> None:
 
     assert columns["sequence_length"][0] == 98
     assert columns["target"][0] == "0"
-    ids = columns["input_sequence"][0].split()
-    assert ids[:10] == ["4", "0", "0", "3", "3", "4", "4", "2", "3", "2"]
-    digest = hashlib.sha256(columns["input_sequence"][0].encode()).hexdigest()
+    first_sequence = columns["input_sequence"][0]
+    assert isinstance(first_sequence, str)
+    assert first_sequence.split()[:10] == ["4", "0", "0", "3", "3", "4", "4", "2", "3", "2"]
+    digest = hashlib.sha256(first_sequence.encode()).hexdigest()
     assert digest == "aa6ca59eeb350ced2b0add97aabe254a57158c88faf3f45e841613230a9c0c0e"

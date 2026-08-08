@@ -18,7 +18,7 @@ from pathlib import Path
 from gdg.bench import TASK_SCHEMA
 from gdg.bench.errors import TaskFileError
 
-__all__ = ["Manifest", "Task", "read_tasks", "write_tasks"]
+__all__ = ["Manifest", "Task", "read_tasks", "read_tasks_text", "write_tasks"]
 
 
 @dataclass(frozen=True)
@@ -116,28 +116,45 @@ def _parse_manifest(raw: str, path: Path) -> Manifest:
         raise TaskFileError(f"{path}: manifest is malformed: {exc}") from exc
 
 
+def _parse_task_line(line: str, number: int, source: Path) -> Task:
+    """Parse one JSONL task record.
+
+    Args:
+        line: Raw line text, already known to be non-blank.
+        number: 1-based line number, for error messages.
+        source: File the line came from, for error messages.
+
+    Returns:
+        The parsed task.
+
+    Raises:
+        TaskFileError: If the line is not a well-formed task record.
+    """
+    try:
+        data = json.loads(line)
+        return Task(
+            id=data["id"],
+            length=data["length"],
+            input=tuple(data["input"]),
+            target=data["target"],
+            prompt=data["prompt"],
+            answer=data["answer"],
+            prompt_chars=data["prompt_chars"],
+        )
+    # ValueError covers json.JSONDecodeError, which subclasses it. The
+    # rest catch wrong types in structurally valid JSON, so a caller
+    # that catches the documented TaskFileError needs nothing else.
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise TaskFileError(f"{source}: line {number} is malformed: {exc}") from exc
+
+
 def _iter_tasks(path: Path) -> Iterator[Task]:
     with path.open(encoding="utf-8") as handle:
         handle.readline()  # manifest, already parsed
         for number, line in enumerate(handle, start=2):
             if not line.strip():
                 continue
-            try:
-                data = json.loads(line)
-                yield Task(
-                    id=data["id"],
-                    length=data["length"],
-                    input=tuple(data["input"]),
-                    target=data["target"],
-                    prompt=data["prompt"],
-                    answer=data["answer"],
-                    prompt_chars=data["prompt_chars"],
-                )
-            # ValueError covers json.JSONDecodeError, which subclasses it. The
-            # rest catch wrong types in structurally valid JSON, so a caller
-            # that catches the documented TaskFileError needs nothing else.
-            except (AttributeError, KeyError, TypeError, ValueError) as exc:
-                raise TaskFileError(f"{path}: line {number} is malformed: {exc}") from exc
+            yield _parse_task_line(line, number, path)
 
 
 def read_tasks(path: Path) -> tuple[Manifest, Iterator[Task]]:
@@ -161,3 +178,36 @@ def read_tasks(path: Path) -> tuple[Manifest, Iterator[Task]]:
     if not first.strip():
         raise TaskFileError(f"{path}: file is empty")
     return _parse_manifest(first, path), _iter_tasks(path)
+
+
+def read_tasks_text(text: str, source: Path) -> tuple[Manifest, list[Task]]:
+    """Parse an already-read task file from one in-memory snapshot.
+
+    :func:`read_tasks` streams from the path and therefore opens the file
+    twice - once for the manifest and once, lazily, for the records. A caller
+    that must reason about exactly one version of the file (the registry
+    verifier, which hash-checks and then verifies) reads the bytes once and
+    parses them here, so no concurrent writer can swap content between its
+    checks.
+
+    Args:
+        text: Full decoded file contents.
+        source: Where the text came from, for error messages.
+
+    Returns:
+        The manifest and the fully-materialised task list.
+
+    Raises:
+        TaskFileError: If the text is empty, malformed, or uses an unsupported
+            schema.
+    """
+    lines = text.splitlines()
+    if not lines or not lines[0].strip():
+        raise TaskFileError(f"{source}: file is empty")
+    manifest = _parse_manifest(lines[0], source)
+    tasks = [
+        _parse_task_line(line, number, source)
+        for number, line in enumerate(lines[1:], start=2)
+        if line.strip()
+    ]
+    return manifest, tasks

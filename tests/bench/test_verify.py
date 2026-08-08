@@ -11,6 +11,7 @@ could not really check is worse than no verifier at all.
 import json
 from dataclasses import replace
 
+import numpy as np
 import pytest
 
 from gdg.bench import TASK_SCHEMA, registry
@@ -657,3 +658,71 @@ def test_verify_against_registry_still_reports_content_failures(tmp_path):
     report = verify_against_registry(path)
     assert report.failed == 1
     assert report.ok is False
+
+
+def test_verify_against_registry_rejects_relabelled_elements(tmp_path):
+    """The claimed hash alone is not the check; the carried elements are.
+
+    Conjugate every manifest element by a fixed permutation g (p -> g p g^-1)
+    and rewrite every record's target consistently. Products conjugate too, so
+    the file stays internally valid - plain verify_file passes - and the
+    manifest still carries the ORIGINAL table_sha256 string, which matches the
+    registry hash. Before the element comparison existed this file passed
+    --against-registry outright, even though its targets index a labelling the
+    package never built. The 2026-08 audit shipped this exact bypass.
+    """
+    path = _write(tmp_path, name="s5", lengths=(4,), n=5)
+    records = _lines(path)
+    manifest = records[0]
+
+    degree = manifest["degree"]
+    g = np.array([1, 2, 3, 4, 0])
+    g_inv = np.argsort(g)
+    relabelled = {
+        index: [int(g[perm[int(g_inv[point])]]) for point in range(degree)]
+        for index, perm in manifest["elements"].items()
+    }
+    manifest["elements"] = relabelled
+    _rewrite(path, records)
+
+    assert verify_file(path).ok is True, "conjugation must keep the file self-consistent"
+    with pytest.raises(TaskFileError, match="do not match the registry table"):
+        verify_against_registry(path)
+
+
+def test_verify_against_registry_reads_the_file_exactly_once(tmp_path):
+    """Hash check and verification must see one snapshot of the file.
+
+    The previous structure read the file once for the hash check and again
+    for verification, so a writer could swap content between the two and have
+    the second read verified under the first read's hash approval. Reading
+    exactly once makes that impossible by construction, which is what this
+    pins: any regression to a second read fails here before an exploit needs
+    demonstrating.
+    """
+    real = _write(tmp_path, name="s5", lengths=(4,), n=3)
+    reads = []
+    inside_read_text = False
+
+    class CountingPath(type(real)):
+        def read_text(self, *args, **kwargs):
+            nonlocal inside_read_text
+            reads.append("read_text")
+            inside_read_text = True
+            try:
+                return super().read_text(*args, **kwargs)
+            finally:
+                inside_read_text = False
+
+        def open(self, *args, **kwargs):
+            # pathlib's own read_text opens the file internally; only an open
+            # from verify code itself would be a second, independent access.
+            if not inside_read_text:
+                reads.append("open")
+            return super().open(*args, **kwargs)
+
+    report = verify_against_registry(CountingPath(real))
+    assert report.ok is True
+    assert reads == ["read_text"], (
+        f"verify_against_registry touched the file more than once: {reads}"
+    )
