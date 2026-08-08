@@ -131,6 +131,77 @@ def test_malformed_json_is_rejected(tmp_path):
         read_tasks(path)
 
 
+def _rewrite_line(path, index: int, field: str | None, value: object) -> None:
+    """Replace one line of a written task file.
+
+    Args:
+        path: The task file to edit in place.
+        index: Zero-based physical line to replace; 0 is the manifest.
+        field: Field to overwrite within that record, or None to replace the
+            whole record with ``value``.
+        value: The replacement field value, or the replacement record.
+    """
+    lines = path.read_text().splitlines()
+    if field is None:
+        lines[index] = json.dumps(value)
+    else:
+        record = json.loads(lines[index])
+        record[field] = value
+        lines[index] = json.dumps(record)
+    path.write_text("\n".join(lines) + "\n")
+
+
+@pytest.mark.parametrize(
+    ("index", "field", "value"),
+    [
+        pytest.param(0, "lengths", 3, id="manifest-lengths-not-a-list"),
+        pytest.param(0, "elements", {"abc": [0, 1, 2]}, id="manifest-element-key-not-an-int"),
+        pytest.param(0, "elements", [], id="manifest-elements-not-an-object"),
+        pytest.param(0, None, [1, 2, 3], id="manifest-record-is-an-array"),
+        pytest.param(1, "input", 7, id="task-input-not-a-list"),
+        pytest.param(1, None, [1, 2, 3], id="task-record-is-an-array"),
+    ],
+)
+def test_wrong_types_raise_task_file_error(tmp_path, index, field, value) -> None:
+    """Structurally valid JSON carrying wrong types is still a malformed file.
+
+    read_tasks documents TaskFileError for malformed files, so a caller that
+    catches it -- exactly as the docstring instructs -- must not also have to
+    catch TypeError, ValueError, and AttributeError leaking out of json-shaped
+    data. This matters because verify reads files it did not write.
+    """
+    path = tmp_path / "tasks.jsonl"
+    write_tasks(path, _manifest(), [_task()])
+    _rewrite_line(path, index, field, value)
+
+    with pytest.raises(TaskFileError) as caught:
+        _, tasks = read_tasks(path)
+        list(tasks)
+
+    message = str(caught.value)
+    assert str(path) in message
+    if index > 0:
+        assert f"line {index + 1}" in message
+
+
+def test_missing_manifest_field_is_rejected(tmp_path) -> None:
+    """The missing-field branch, which the schema check would otherwise mask.
+
+    test_unknown_schema_is_rejected short-circuits at the schema comparison, so
+    nothing reached this branch before.
+    """
+    path = tmp_path / "tasks.jsonl"
+    write_tasks(path, _manifest(), [_task()])
+    lines = path.read_text().splitlines()
+    header = json.loads(lines[0])
+    del header["family"]
+    lines[0] = json.dumps(header)
+    path.write_text("\n".join(lines) + "\n")
+
+    with pytest.raises(TaskFileError, match="missing field 'family'"):
+        read_tasks(path)
+
+
 def test_read_tasks_is_lazy_not_merely_an_iterator(tmp_path) -> None:
     """Laziness, proven by observable behaviour rather than by isinstance.
 
@@ -186,4 +257,27 @@ def test_malformed_task_reports_its_own_file_line_number(tmp_path) -> None:
     _, tasks = read_tasks(path)
     assert [next(tasks) for _ in range(3)] == written[:3]
     with pytest.raises(TaskFileError, match="line 5"):
+        next(tasks)
+
+
+def test_line_numbers_are_physical_not_record_ordinals(tmp_path) -> None:
+    """A blank line must advance the reported line number, and be skipped.
+
+    Everywhere else the physical line and the record ordinal coincide, so no
+    other test would catch a reader that counted records instead of lines.
+    Here a blank line sits between the two task records, putting the second
+    record on physical line 4 while it is still only the second record.
+    """
+    path = tmp_path / "tasks.jsonl"
+    written = _distinct_tasks()[:2]
+    write_tasks(path, _manifest(), written)
+
+    lines = path.read_text().splitlines()
+    lines.insert(2, "")  # blank line 3, between the two task records
+    lines[3] = "{not json"  # the second record, now on physical line 4
+    path.write_text("\n".join(lines) + "\n")
+
+    _, tasks = read_tasks(path)
+    assert next(tasks) == written[0]  # the blank line is skipped, not yielded
+    with pytest.raises(TaskFileError, match="line 4"):
         next(tasks)

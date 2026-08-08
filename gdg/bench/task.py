@@ -14,7 +14,6 @@ import json
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any
 
 from gdg.bench import TASK_SCHEMA
 from gdg.bench.errors import TaskFileError
@@ -80,9 +79,11 @@ def write_tasks(path: Path, manifest: Manifest, tasks: Iterable[Task]) -> None:
 
 def _parse_manifest(raw: str, path: Path) -> Manifest:
     try:
-        data: dict[str, Any] = json.loads(raw)
+        data = json.loads(raw)
     except json.JSONDecodeError as exc:
         raise TaskFileError(f"{path}: manifest line is not valid JSON: {exc}") from exc
+    if not isinstance(data, dict):
+        raise TaskFileError(f"{path}: manifest is a JSON {type(data).__name__}, expected an object")
     schema = data.get("schema")
     if schema != TASK_SCHEMA:
         raise TaskFileError(f"{path}: unsupported schema {schema!r}, expected {TASK_SCHEMA!r}")
@@ -106,6 +107,13 @@ def _parse_manifest(raw: str, path: Path) -> Manifest:
         )
     except KeyError as exc:
         raise TaskFileError(f"{path}: manifest is missing field {exc}") from exc
+    except (AttributeError, TypeError, ValueError) as exc:
+        # Structurally valid JSON can still carry the wrong types: a scalar
+        # where a list belongs, a non-numeric element key, a list where an
+        # object belongs. Those are data errors from a file this process did
+        # not write, so they become the documented TaskFileError. Deliberately
+        # not `except Exception`, which would also swallow real defects.
+        raise TaskFileError(f"{path}: manifest is malformed: {exc}") from exc
 
 
 def _iter_tasks(path: Path) -> Iterator[Task]:
@@ -125,7 +133,10 @@ def _iter_tasks(path: Path) -> Iterator[Task]:
                     answer=data["answer"],
                     prompt_chars=data["prompt_chars"],
                 )
-            except (json.JSONDecodeError, KeyError) as exc:
+            # ValueError covers json.JSONDecodeError, which subclasses it. The
+            # rest catch wrong types in structurally valid JSON, so a caller
+            # that catches the documented TaskFileError needs nothing else.
+            except (AttributeError, KeyError, TypeError, ValueError) as exc:
                 raise TaskFileError(f"{path}: line {number} is malformed: {exc}") from exc
 
 
