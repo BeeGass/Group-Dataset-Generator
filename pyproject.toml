@@ -19,6 +19,9 @@ test = [
     "pytest",
 ]
 
+[project.scripts]
+gdg = "gdg.cli:main"
+
 [build-system]
 requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
@@ -48,7 +51,7 @@ exclude = ["*.md"]
 [tool.mypy]
 python_version = "3.11"
 strict = true
-files = ["gdg/bench"]
+files = ["gdg/bench", "gdg/cli.py"]
 
 [[tool.mypy.overrides]]
 module = ["datasets.*", "huggingface_hub.*"]

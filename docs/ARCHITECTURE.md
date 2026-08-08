@@ -15,6 +15,7 @@ Group-Dataset-Generator/
 │   │   ├── sampling.py             # Per-item deterministic RNG derivation
 │   │   ├── table.py                # Cached group table
 │   │   └── task.py                 # Self-describing JSONL task files
+│   ├── cli.py                      # Command-line entry point (the gdg command)
 │   └── generators/                 # Element generators, one per family
 │       ├── alternating.py          # Alternating groups (A3-A9)
 │       ├── cyclic.py               # Cyclic groups (C2-C30)
