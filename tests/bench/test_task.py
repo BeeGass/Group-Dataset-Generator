@@ -9,7 +9,22 @@ from gdg.bench.errors import TaskFileError
 from gdg.bench.task import Manifest, Task, read_tasks, write_tasks
 
 
-def _manifest() -> Manifest:
+def _manifest(lengths: tuple[int, ...] = (3,)) -> Manifest:
+    """Build a manifest describing exactly the records the caller writes.
+
+    ``lengths`` is a parameter because a manifest that contradicts its own
+    records is not a file anyone should copy: ``gdg.bench.verify`` requires every
+    record's length to be declared here, and every declared length to be backed
+    by exactly ``n`` records. Every caller writes one record per length, so ``n``
+    stays 1 and the argument is just the lengths actually written.
+
+    Args:
+        lengths: Sequence lengths the file declares, one record each.
+
+    Returns:
+        A manifest for an S3 file whose element 0 is the identity and whose
+        element 1 is the 3-cycle (0 1 2).
+    """
     return Manifest(
         schema=TASK_SCHEMA,
         group="s3",
@@ -22,7 +37,7 @@ def _manifest() -> Manifest:
         seed=0,
         gdg_version="0.2.0",
         renderer="cycle",
-        lengths=(3,),
+        lengths=lengths,
         n=1,
         table_sha256="0" * 64,
         elements={0: (0, 1, 2), 1: (1, 2, 0)},
@@ -69,6 +84,11 @@ def _distinct_tasks() -> list[Task]:
     records still compare equal. Each task here is also correct against
     ``_manifest()``, where element 0 is the identity and element 1 is the
     3-cycle (0 1 2), which has order 3 -- these are worked examples, not filler.
+
+    The four lengths are distinct, so every prefix of this list is described by
+    ``_manifest(lengths)`` with one record per length. Two records sharing a
+    length would need ``n=2`` for that length and ``n=1`` for the others, which
+    no single manifest can express.
     """
     return [
         _make_task("s3/len3/0000", (1, 1, 1), 0, _PROMPT, "()"),
@@ -80,8 +100,19 @@ def _distinct_tasks() -> list[Task]:
             "Compute (0 1 2) . (0 1 2) . (0 1 2) . (0 1 2) in S3.",
             "(0 1 2)",
         ),
-        _make_task("s3/len2/0003", (0, 0), 0, "Compute () . () in S3.", "()"),
+        _make_task(
+            "s3/len5/0003",
+            (0, 0, 1, 1, 1),
+            0,
+            "Compute () . () . (0 1 2) . (0 1 2) . (0 1 2) in S3.",
+            "()",
+        ),
     ]
+
+
+# Lengths of _distinct_tasks() in order, so a caller writing a prefix of n
+# records can declare exactly those lengths.
+_DISTINCT_LENGTHS = (3, 2, 4, 5)
 
 
 def test_round_trip(tmp_path):
@@ -212,7 +243,7 @@ def test_read_tasks_is_lazy_not_merely_an_iterator(tmp_path) -> None:
     """
     path = tmp_path / "tasks.jsonl"
     written = _distinct_tasks()[:3]
-    write_tasks(path, _manifest(), written)
+    write_tasks(path, _manifest(_DISTINCT_LENGTHS[:3]), written)
 
     lines = path.read_text().splitlines()
     lines[3] = "{not json"  # line 1 is the manifest, so line 4 is the third task
@@ -235,7 +266,7 @@ def test_multiple_tasks_round_trip_in_order(tmp_path) -> None:
     """
     path = tmp_path / "tasks.jsonl"
     written = _distinct_tasks()[:3]
-    write_tasks(path, _manifest(), written)
+    write_tasks(path, _manifest(_DISTINCT_LENGTHS[:3]), written)
     _, tasks = read_tasks(path)
     assert list(tasks) == written
 
@@ -248,7 +279,7 @@ def test_malformed_task_reports_its_own_file_line_number(tmp_path) -> None:
     """
     path = tmp_path / "tasks.jsonl"
     written = _distinct_tasks()  # four tasks, on file lines 2 through 5
-    write_tasks(path, _manifest(), written)
+    write_tasks(path, _manifest(_DISTINCT_LENGTHS), written)
 
     lines = path.read_text().splitlines()
     lines[4] = "{not json"
@@ -270,7 +301,7 @@ def test_line_numbers_are_physical_not_record_ordinals(tmp_path) -> None:
     """
     path = tmp_path / "tasks.jsonl"
     written = _distinct_tasks()[:2]
-    write_tasks(path, _manifest(), written)
+    write_tasks(path, _manifest(_DISTINCT_LENGTHS[:2]), written)
 
     lines = path.read_text().splitlines()
     lines.insert(2, "")  # blank line 3, between the two task records
