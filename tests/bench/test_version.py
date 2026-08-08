@@ -43,28 +43,71 @@ def test_generated_manifests_record_the_package_version() -> None:
     assert manifest.gdg_version == gdg.__version__
 
 
+def _package_modules() -> list[Path]:
+    """Every ``.py`` file shipped in the ``gdg`` package."""
+    assert gdg.__file__ is not None, "gdg.__file__ is unset"
+    root = Path(gdg.__file__).parent
+    modules = sorted(root.rglob("*.py"))
+    assert modules, f"no modules found under {root}"
+    return modules
+
+
 def test_the_release_version_is_not_written_down_twice() -> None:
     """The single-source property itself, not just today's agreement.
 
     Equality alone would pass again the moment someone reintroduced a literal
     that happened to match the current release; this fails as soon as the
-    release version appears as a string constant in the source.
+    release version appears as a string constant anywhere in the package.
 
-    The AST is searched rather than the raw text, so the comment explaining the
-    original skew may name the versions involved. The ``0.0.0+unknown``
+    Scanning the whole package rather than ``gdg/__init__.py`` alone is what
+    closes the hole found in review: ``gdg.bench.generate._version`` used to
+    re-derive the version with its own duplicated ``"0.0.0+unknown"`` fallback,
+    so a matching literal reintroduced there was invisible to a check that
+    parsed only the package ``__init__``. Only a *drifted* literal was caught,
+    and only indirectly.
+
+    The AST is searched rather than the raw text, so the comments explaining
+    the original skew may name the versions involved. The ``0.0.0+unknown``
     fallback is a string constant too, but it is a sentinel for "not
     installed" rather than a release, so it never equals the installed version
     and is not caught.
     """
-    assert gdg.__file__ is not None, "gdg.__file__ is unset"
-    tree = ast.parse(Path(gdg.__file__).read_text(encoding="utf-8"))
-    literals = {
-        node.value
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Constant) and isinstance(node.value, str)
-    }
     installed = version(_DISTRIBUTION)
-    assert installed not in literals, (
-        f"gdg/__init__.py hardcodes the release version {installed!r}; derive __version__ "
-        f"from importlib.metadata instead, so pyproject.toml stays the only source"
+    offenders: list[str] = []
+    for path in _package_modules():
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        if any(
+            isinstance(node, ast.Constant) and node.value == installed for node in ast.walk(tree)
+        ):
+            offenders.append(path.name)
+    assert not offenders, (
+        f"{', '.join(offenders)} hardcode(s) the release version {installed!r}; derive it "
+        f"from gdg.__version__ instead, so pyproject.toml stays the only source"
+    )
+
+
+def test_the_version_fallback_is_not_written_down_twice() -> None:
+    """The sentinel is single-source too.
+
+    ``"0.0.0+unknown"`` is deliberately exempt from the check above, so a
+    second copy of it is exactly the kind of duplication that check cannot
+    see - and a duplicated sentinel is how the duplicated derivation in
+    ``gdg.bench.generate._version`` stayed hidden. One definition, in
+    ``gdg/__init__.py``.
+    """
+    assert gdg.__file__ is not None, "gdg.__file__ is unset"
+    root_init = Path(gdg.__file__).resolve()
+    offenders = [
+        str(path)
+        for path in _package_modules()
+        # Only the package root __init__ is exempt, not every subpackage's.
+        if path.resolve() != root_init
+        and any(
+            isinstance(node, ast.Constant) and node.value == "0.0.0+unknown"
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        )
+    ]
+    assert not offenders, (
+        f"{', '.join(offenders)} duplicate the '0.0.0+unknown' fallback; it belongs only in "
+        f"gdg/__init__.py, and everything else should read gdg.__version__"
     )

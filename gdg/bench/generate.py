@@ -11,7 +11,6 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Sequence
-from importlib.metadata import PackageNotFoundError, version
 
 from gdg.bench import TASK_SCHEMA
 from gdg.bench.compose import compose_sequence
@@ -24,22 +23,32 @@ from gdg.bench.task import Manifest, Task
 
 __all__ = ["generate_tasks"]
 
-_DISTRIBUTION = "Group-Dataset-Generator"
-
 
 def _version() -> str:
     """Report the version that produced a sweep.
 
     Returns:
-        The installed distribution version, or ``"0.0.0+unknown"`` when the
-        package is not installed as a distribution - a source checkout run
-        without an install still has to produce a readable file rather than
-        raising while writing the manifest.
+        :data:`gdg.__version__`, which is itself derived from the installed
+        distribution metadata and falls back to ``"0.0.0+unknown"`` in a source
+        checkout with no install - a manifest still has to be writable there
+        rather than raising.
+
+    This used to re-derive the version with its own ``try``/``except`` and its
+    own fallback literal, duplicating :mod:`gdg`. Two copies of a
+    single-source rule is one copy too many: the guard in
+    ``tests/bench/test_version.py`` originally parsed only ``gdg/__init__.py``,
+    so a literal reintroduced *here* that happened to match the release went
+    uncaught. Deferring to ``gdg`` removes the second copy; the guard now scans
+    every module in the package so the property holds by construction and is
+    checked as well.
     """
-    try:
-        return version(_DISTRIBUTION)
-    except PackageNotFoundError:
-        return "0.0.0+unknown"
+    # Imported inside the function, not at module scope. ``gdg/__init__.py``
+    # assigns ``__version__`` after importing from ``gdg.bench``, so a
+    # top-level import here would become a circular import the moment anything
+    # reachable from that ``__init__`` pulled in this module.
+    from gdg import __version__
+
+    return __version__
 
 
 def generate_tasks(
