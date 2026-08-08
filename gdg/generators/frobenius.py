@@ -6,10 +6,10 @@ group ``C_m`` and a subgroup of ``Aut(C_m)`` of order ``k``, represented as a
 permutation group on ``m`` points.
 """
 
+import warnings
 from collections import deque
 
 import numpy as np
-from tqdm import tqdm
 
 __all__ = ["FrobeniusGroupGenerator", "is_prime"]
 
@@ -84,7 +84,6 @@ class FrobeniusGroupGenerator:
         m, k = factors
 
         degree = m
-        print(f"Constructing Frobenius group of order {n} (degree {m}) as C_{m} ⋊ C_{k}")
 
         # Generator 1: Translation x -> x + 1 (mod m)
         # This generates the Frobenius kernel K, isomorphic to C_m.
@@ -98,8 +97,6 @@ class FrobeniusGroupGenerator:
         multiplication_gen = np.array([(i * multiplicative_gen_val) % m for i in range(degree)])
 
         perm_gens = [translation_gen, multiplication_gen]
-
-        print(f"Expanding generators for Frobenius group of order {n}...")
         return self._expand_generators_to_full_group(perm_gens, degree, n)
 
     def _find_frobenius_factors(self, n: int) -> tuple[int, int] | None:
@@ -208,27 +205,23 @@ class FrobeniusGroupGenerator:
         q = deque([identity_tuple])
         group_elements_set = {identity_tuple}
 
-        with tqdm(total=expected_order, desc="Expanding group") as pbar:
-            while q:
-                current = q.popleft()
-                for gen in gen_tuples:
-                    new_perm = tuple(current[gen[i]] for i in range(degree))
-                    if new_perm not in group_elements_set:
-                        group_elements_set.add(new_perm)
-                        q.append(new_perm)
-                        pbar.update(1)
-                        if len(group_elements_set) == expected_order:
-                            q.clear()
-                            break
-                if len(group_elements_set) == expected_order:
-                    break
-
-        pbar.n = len(group_elements_set)
-        pbar.refresh()
+        while q:
+            current = q.popleft()
+            for gen in gen_tuples:
+                new_perm = tuple(current[gen[i]] for i in range(degree))
+                if new_perm not in group_elements_set:
+                    group_elements_set.add(new_perm)
+                    q.append(new_perm)
+                    if len(group_elements_set) == expected_order:
+                        q.clear()
+                        break
+            if len(group_elements_set) == expected_order:
+                break
 
         if len(group_elements_set) != expected_order:
-            print(
-                f"Warning: Generated {len(group_elements_set)} elements, expected {expected_order}"
+            warnings.warn(
+                f"Generated {len(group_elements_set)} elements, expected {expected_order}",
+                stacklevel=2,
             )
 
         # Set-iteration order defines the published element indices. Do not

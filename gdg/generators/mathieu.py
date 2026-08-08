@@ -1,9 +1,9 @@
 """Generator for the Mathieu groups M_n."""
 
+import warnings
 from collections import deque
 
 import numpy as np
-from tqdm import tqdm
 
 __all__ = ["MathieuGroupGenerator"]
 
@@ -206,7 +206,6 @@ class MathieuGroupGenerator:
             )
             perm_gens = [gen_a, gen_b]
 
-        print(f"Expanding generators for M_{n} to full group...")
         return self._expand_generators_to_full_group(perm_gens, n)
 
     def _expand_generators_to_full_group(
@@ -224,13 +223,11 @@ class MathieuGroupGenerator:
         expected_order = _GROUP_ORDERS.get(num_points)
 
         if num_points >= 23 and expected_order is not None:
-            print(f"\nWarning: M{num_points} has {expected_order:,} elements.")
-            print(
-                f"This will require approximately "
-                f"{expected_order * num_points * 4 / 1024**3:.1f} GB of memory."
+            warnings.warn(
+                f"M{num_points} has {expected_order:,} elements and needs roughly "
+                f"{expected_order * num_points * 4 / 1024**3:.1f} GB of memory",
+                stacklevel=2,
             )
-            if num_points == 24:
-                print("Consider generating a smaller subset or using a streaming approach.")
 
         identity_tuple = tuple(range(num_points))
         gen_tuples = [tuple(p) for p in perm_gens]
@@ -246,26 +243,25 @@ class MathieuGroupGenerator:
         group_elements_set = {identity_tuple}
         element_count = 1
 
-        with tqdm(total=expected_order, desc="Expanding group") as pbar:
-            pbar.update(1)
-            while q:
-                current = q.popleft()
-                for gen in all_gens:
-                    new_perm = tuple(current[gen[i]] for i in range(num_points))
-                    if new_perm not in group_elements_set:
-                        group_elements_set.add(new_perm)
-                        q.append(new_perm)
-                        element_count += 1
-                        pbar.update(1)
-                        if expected_order and element_count >= expected_order:
-                            break
-                if expected_order and element_count >= expected_order:
-                    break
+        while q:
+            current = q.popleft()
+            for gen in all_gens:
+                new_perm = tuple(current[gen[i]] for i in range(num_points))
+                if new_perm not in group_elements_set:
+                    group_elements_set.add(new_perm)
+                    q.append(new_perm)
+                    element_count += 1
+                    if expected_order and element_count >= expected_order:
+                        break
+            if expected_order and element_count >= expected_order:
+                break
 
         # Set-iteration order defines the published element indices. Do not
         # replace this set with an ordered structure or sort the result.
         result = [np.array(perm, dtype=np.int32) for perm in group_elements_set]
         if expected_order and len(result) != expected_order:
-            print(f"Warning: Generated {len(result)} elements, expected {expected_order}")
+            warnings.warn(
+                f"Generated {len(result)} elements, expected {expected_order}", stacklevel=2
+            )
 
         return result

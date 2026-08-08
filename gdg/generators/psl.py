@@ -431,9 +431,11 @@ class PSLGroupGenerator:
         """
         dim, p, n = self.dim, self.p, self.n
 
-        # Special case: PSL(3,2) is isomorphic to PSL(2,7)
+        # Special case: PSL(3,2) is isomorphic to PSL(2,7). The delegation
+        # means psl3_2 is the SAME permutation group as psl2_7 - degree 8 on
+        # P1(F_7), not the natural degree-7 action on PG(2,2) - and that the
+        # n > 1 code path can never affect it.
         if dim == 3 and p == 2 and n == 1:
-            print("PSL(3,2) is isomorphic to PSL(2,7), generating PSL(2,7) instead")
             return PSLGroupGenerator(dim=2, p=7, n=1).generate_group()
 
         if dim == 2:
@@ -441,14 +443,11 @@ class PSLGroupGenerator:
         else:
             matrix_gens, field = generate_psl3_matrices(p=p, n=n)
 
-        print("Finding points in projective space...")
         points = self._get_projective_space_points(dim, field)
         point_map = {tuple(point): i for i, point in enumerate(points)}
 
-        print("Converting matrix generators to permutation generators...")
         perm_gens = self._convert_matrices_to_permutations(matrix_gens, points, point_map, field)
 
-        print("Expanding generators to full group...")
         return self._expand_generators_to_full_group(perm_gens, len(points))
 
     def _get_projective_space_points(self, dim: int, field: FiniteField) -> list[np.ndarray]:

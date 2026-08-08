@@ -7,7 +7,6 @@ dependencies = [
     "sympy",
     "datasets",
     "huggingface_hub",
-    "tqdm",
     "pandas",
     "pyarrow",
     "numba>=0.61.2",
