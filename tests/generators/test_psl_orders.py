@@ -67,7 +67,7 @@ def test_psl_registry_order_matches_the_closed_form(name: str, dim: int, q: int)
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("name", ["psl2_4", "psl2_8", "psl2_9"])
+@pytest.mark.parametrize("name", ["psl2_4", "psl2_8", "psl2_9", "psl3_4"])
 def test_repaired_psl_groups_are_closed(name: str) -> None:
     """Closure is the property a wrong generating set silently preserves."""
     spec = registry.get(name)
