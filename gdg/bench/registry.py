@@ -18,7 +18,9 @@ from pathlib import Path
 from gdg.bench.errors import UnknownGroupError
 
 __all__ = [
+    "ISOMORPHISM_CLASSES",
     "REGISTRY",
+    "SAME_PERMUTATION_GROUP",
     "Cohort",
     "GroupSpec",
     "cohorts",
@@ -117,6 +119,54 @@ def _build_registry() -> dict[str, GroupSpec]:
 
 REGISTRY: dict[str, GroupSpec] = _build_registry()
 
+# The inventory intentionally contains groups that are abstractly isomorphic
+# under different names. Different faithful actions of one abstract group are
+# distinct datapoints for this benchmark - degree sets the prompt width and
+# the index space - but the same action under two names is the same datapoint
+# twice, and per-class aggregates over configs weight abstract groups by how
+# many names they carry. Analyses that average per class, or match on degree,
+# must consult these tables and dedupe or reweight.
+#
+# SAME_PERMUTATION_GROUP lists configs that are literally the same subgroup of
+# the same symmetric group - equal as SETS of permutations. Only the name, the
+# element index order, and the per-name sampling stream differ. In particular
+# psl3_2 == psl2_7 is identical index-for-index (the PSL(3,2) generator
+# delegates to PSL(2,7)), and both sit in the same degree-8 cohort, so the
+# non-solvable side of that cohort holds one datapoint under two names; a5 and
+# psl2_4 are the same subgroup of Sym(5) with different index orders, in the
+# degree-5 cohort. Verified by table set-equality in
+# tests/bench/test_registry.py, which also scans every equal-(order, degree)
+# cluster so a new accidental duplicate cannot land unlisted.
+SAME_PERMUTATION_GROUP: tuple[frozenset[str], ...] = (
+    frozenset({"c2", "z2_1"}),
+    frozenset({"a3", "c3", "z3_1"}),
+    frozenset({"v4", "z2_2"}),
+    frozenset({"c5", "z5_1"}),
+    frozenset({"d3", "psl2_2", "s3"}),
+    frozenset({"a4", "psl2_3"}),
+    frozenset({"a5", "psl2_4"}),
+    frozenset({"psl2_7", "psl3_2"}),
+)
+
+# ISOMORPHISM_CLASSES additionally merges configs that are abstractly
+# isomorphic but act on different point sets (different faithful actions):
+# PSL(2,4) = PSL(2,5) = A5 on 5 and 6 points, PSL(2,9) = A6 on 10 and 6.
+# The 22 non-solvable configs realise 18 distinct abstract groups. The
+# quaternion fix of 2026-08 removed three further accidental members (the
+# defective q8/q16/q32 were D4/D8/D16 in regular representation); true
+# generalized quaternion groups duplicate nothing here.
+ISOMORPHISM_CLASSES: tuple[frozenset[str], ...] = (
+    frozenset({"c2", "z2_1"}),
+    frozenset({"a3", "c3", "z3_1"}),
+    frozenset({"v4", "z2_2"}),
+    frozenset({"c5", "z5_1"}),
+    frozenset({"d3", "psl2_2", "s3"}),
+    frozenset({"a4", "psl2_3"}),
+    frozenset({"a5", "psl2_4", "psl2_5"}),
+    frozenset({"a6", "psl2_9"}),
+    frozenset({"psl2_7", "psl3_2"}),
+)
+
 
 def get(name: str) -> GroupSpec:
     """Look up a group by name.
@@ -165,6 +215,12 @@ def select(
 
 def cohorts() -> dict[int, Cohort]:
     """Group the registry into degree-matched cohorts.
+
+    Cohorts group by name, not by group identity: consult
+    :data:`SAME_PERMUTATION_GROUP` before aggregating, because two cohorts
+    carry one datapoint under two names on their non-solvable side (psl2_7 and
+    psl3_2 are the same degree-8 permutation group; a5 and psl2_4 the same
+    degree-5 one).
 
     Returns:
         A mapping from degree to :class:`Cohort`, containing only degrees where

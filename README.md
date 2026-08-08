@@ -198,6 +198,30 @@ $p[p] = \mathrm{id}$ in `q8`'s `permutation_map` — five involutions, where Q8
 must have exactly one. v2 builds the true quaternion groups; v1 targets for
 these three configs are void by design.
 
+### Isomorphic duplicates in the inventory
+
+Several configs name the same abstract group, and some name the same
+permutation group outright. This is deliberate where the actions differ — the
+benchmark's prompt width and index space depend on the action, so
+$\text{PSL}(2,5)$ on 6 points and $A_5$ on 5 points are distinct datapoints —
+but it means per-class aggregates weight abstract groups by how many names
+they carry. `gdg.bench.registry` publishes the facts as data:
+
+- `SAME_PERMUTATION_GROUP`: configs that are literally the same subgroup of
+  the same symmetric group (`psl3_2` ≡ `psl2_7` index-for-index; `a5` ≡
+  `psl2_4` as sets; also `d3`/`s3`/`psl2_2`, `a4`/`psl2_3`, `a3`/`c3`/`z3_1`,
+  `v4`/`z2_2`, `c2`/`z2_1`, `c5`/`z5_1`). Only the name, index order and
+  sampling stream differ; treat each cluster as one datapoint.
+- `ISOMORPHISM_CLASSES`: additionally merges different faithful actions of one
+  abstract group (`a5`/`psl2_4`/`psl2_5`; `a6`/`psl2_9`). The 22 non-solvable
+  configs realise 18 distinct abstract groups.
+
+Degree-matched cohorts double-count two clusters (`psl2_7`/`psl3_2` at degree
+8, `a5`/`psl2_4` at degree 5); dedupe by the tables above before averaging.
+The v1 quaternion defect used to add three accidental duplicates
+(`q8`/`q16`/`q32` were `d4`/`d8`/`d16` in regular representation); the fixed
+generator's true quaternion groups duplicate nothing.
+
 ## Dataset Organization
 
 The datasets are organized in three ways on HuggingFace:

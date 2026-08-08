@@ -457,3 +457,123 @@ def test_resolve_non_numeric_degree_suffix_falls_through_to_name_lookup() -> Non
     with pytest.raises(UnknownGroupError) as exc:
         registry.resolve("degreeX")
     assert exc.value.name == "degreex"
+
+
+# ---------------------------------------------------------------------------
+# Isomorphic duplicates: the documented map must be exactly right
+# ---------------------------------------------------------------------------
+
+
+def _table_set(name: str) -> frozenset[tuple[int, ...]]:
+    from gdg.bench.groups import build_elements
+
+    return frozenset(tuple(int(x) for x in perm) for perm in build_elements(registry.get(name)))
+
+
+def _spectrum(name: str) -> dict[int, int]:
+    from collections import Counter
+
+    from gdg.bench.groups import build_elements
+
+    counts: Counter[int] = Counter()
+    for perm in build_elements(registry.get(name)):
+        degree = len(perm)
+        current = perm
+        order = 1
+        while not all(int(current[i]) == i for i in range(degree)):
+            current = current[perm]
+            order += 1
+        counts[order] += 1
+    return dict(counts)
+
+
+def test_same_permutation_group_clusters_are_equal_as_sets() -> None:
+    """Every documented cluster really is one subgroup under several names."""
+    for cluster in registry.SAME_PERMUTATION_GROUP:
+        names = sorted(cluster)
+        reference = _table_set(names[0])
+        for name in names[1:]:
+            assert _table_set(name) == reference, (
+                f"{name} is documented as the same permutation group as {names[0]} "
+                f"but their element sets differ"
+            )
+
+
+def test_no_same_permutation_duplicates_are_undocumented() -> None:
+    """Scan every equal-(order, degree) cluster for unlisted duplicates.
+
+    Two configs can only be the same permutation group if they share order and
+    degree, so this scan is complete. It is what caught nothing being said
+    about a5 == psl2_4 before the map existed, and it is what fails if a
+    future generator change silently collapses two configs into one group -
+    the defective quaternion generator did exactly that (q8 was d4's abstract
+    duplicate) until 2026-08.
+    """
+    by_shape: dict[tuple[int, int], list[str]] = {}
+    for name, spec in registry.REGISTRY.items():
+        by_shape.setdefault((spec.order, spec.degree), []).append(name)
+
+    documented = {frozenset(cluster) for cluster in registry.SAME_PERMUTATION_GROUP}
+    found: set[frozenset[str]] = set()
+    for names in by_shape.values():
+        if len(names) < 2:
+            continue
+        sets = {name: _table_set(name) for name in names}
+        for index, left in enumerate(names):
+            for right in names[index + 1 :]:
+                if sets[left] == sets[right]:
+                    cluster = next(
+                        (c for c in documented if left in c and right in c),
+                        None,
+                    )
+                    assert cluster is not None, (
+                        f"{left} and {right} are the same permutation group but no "
+                        f"SAME_PERMUTATION_GROUP cluster documents it"
+                    )
+                    found.add(cluster)
+
+    assert found == documented, (
+        f"documented clusters not observed in the registry: "
+        f"{sorted(sorted(c) for c in documented - found)}"
+    )
+
+
+def test_isomorphism_classes_are_consistent() -> None:
+    """Necessary conditions for every documented abstract-isomorphism class.
+
+    Same order and same element-order spectrum do not prove isomorphism in
+    general, but a violation disproves it, and the specific classes here are
+    classical facts (PSL(2,4) = PSL(2,5) = A5, PSL(2,9) = A6, PSL(3,2) =
+    PSL(2,7)). Every same-set cluster must also appear inside some class.
+    """
+    for cluster in registry.ISOMORPHISM_CLASSES:
+        names = sorted(cluster)
+        reference_order = registry.get(names[0]).order
+        reference_spectrum = _spectrum(names[0])
+        for name in names[1:]:
+            assert registry.get(name).order == reference_order, cluster
+            assert _spectrum(name) == reference_spectrum, (
+                f"{name} and {names[0]} are documented as isomorphic but their "
+                f"element-order spectra differ"
+            )
+
+    classes = list(map(frozenset, registry.ISOMORPHISM_CLASSES))
+    for same in registry.SAME_PERMUTATION_GROUP:
+        assert any(same <= cls for cls in classes), (
+            f"{sorted(same)} is the same permutation group but no isomorphism class contains it"
+        )
+
+
+def test_quaternion_configs_duplicate_nothing() -> None:
+    """The 2026-08 fix's structural consequence, pinned from the registry side.
+
+    The defective generator made q8/q16/q32 abstract duplicates of d4/d8/d16
+    (identical element-order spectra). True generalized quaternion groups have
+    exactly one involution, dihedral groups of the same order have 2^(k-1)+1,
+    so the spectra must now differ - and no isomorphism class may list them.
+    """
+    for quaternion, dihedral in (("q8", "d4"), ("q16", "d8"), ("q32", "d16")):
+        assert _spectrum(quaternion) != _spectrum(dihedral)
+        assert _spectrum(quaternion)[2] == 1
+        for cluster in registry.ISOMORPHISM_CLASSES:
+            assert quaternion not in cluster

@@ -2027,6 +2027,19 @@ identity — there are five involutions, where Q8 must have exactly one.
 In total 87 of the 94 configs are correct as labelled: the four PSL configs
 above and the three quaternion configs are not.
 
+## Isomorphic duplicates
+
+Some configs name the same group twice. `psl3_2` and `psl2_7` are the same
+permutation group with the same element indexing (PSL(3,2) is constructed by
+delegation to PSL(2,7)); `a5` and `psl2_4` are the same subgroup of Sym(5)
+with different element indexings; `a3`/`c3`/`z3_1`, `a4`/`psl2_3`,
+`d3`/`s3`/`psl2_2`, `v4`/`z2_2`, `c2`/`z2_1` and `c5`/`z5_1` likewise
+coincide. Abstractly (with different actions), PSL(2,4) = PSL(2,5) = A5 and
+PSL(2,9) = A6, so the 22 non-solvable configs realise 18 distinct abstract
+groups. Distinct actions are distinct datapoints by design, but any per-class
+average or degree-matched comparison should dedupe these clusters rather than
+weight a group by how many names it carries.
+
 ## Technical Specifications
 
 ### Permutation Representation
