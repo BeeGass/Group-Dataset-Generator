@@ -4835,10 +4835,17 @@ Expected: clean.
 
 Then run `ty`, which is the only checker covering `gdg/generators/` and `tests/` (see Global Constraints on the coverage split):
 
-Run: `ty check gdg tests`
+Run: `ty check gdg/bench gdg/generators tests/bench`
 Expected: `All checks passed!`
 
-This matters because several static guarantees rest on `ty` alone — notably the `list[GroupGenerator]` annotation in `tests/bench/test_protocols.py`, which is what actually pins Protocol conformance. There is no CI or pre-commit hook in this repo, so this step is the only gate that enforces them.
+This is the enforced contract, and it matters because several static guarantees rest on `ty` alone — notably the `list[GroupGenerator]` annotation in `tests/bench/test_protocols.py`, which is what actually pins Protocol conformance. There is no CI or pre-commit hook in this repo, so this step is the only gate that enforces them.
+
+Then run the unscoped check for information, and **report the count rather than gating on it**:
+
+Run: `ty check gdg tests`
+Expected: a non-zero diagnostic count, concentrated in the legacy test files.
+
+Do not attempt to drive this to zero — it is out of scope for this plan and the residual sits in files whose logic the Global Constraints protect. Record the count and the per-file breakdown in your report so the final whole-branch review can triage it. Be explicit in the report that "`ty` is clean" is only true of the scoped invocation above; the bare command is misleading and has already caused one false impression during this plan.
 
 Also confirm a bare `mypy` works now that every path in `files` exists:
 
