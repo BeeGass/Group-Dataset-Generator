@@ -17,10 +17,12 @@ class TestHuggingFaceStreaming:
     """Test streaming individual datasets from HuggingFace."""
 
     REPO_ID = "BeeGass/Group-Theory-Collection"
-    # v1 revision pin: this suite validates the published v1 artifact.
-    # Without it every load follows the repo HEAD, so uploading v2 would
-    # silently swap the data under tests written against v1.
-    REVISION = "878908af8299019d3fe0a2cc180af576e011f465"
+    # Revision pin: this suite validates the published v2 artifact (the
+    # 2026-08 release; regenerated data, seven repaired configs). Without a
+    # pin every load follows the repo HEAD, so a future upload would silently
+    # swap the data under these tests. Bump deliberately, with a
+    # re-baselining, when a new version ships. v1 remains at 878908af.
+    REVISION = "2f336519055a1117ddb852a112d815b75a27e61e"
 
     # Sample of datasets to test (one from each complexity class)
     TC0_EXAMPLES = [

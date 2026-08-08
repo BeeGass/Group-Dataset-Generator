@@ -61,10 +61,12 @@ class BaseIndividualGroupTest:
 
         cls.USE_LOCAL = cls.LOCAL_DATA_DIR is not None and any(cls.LOCAL_DATA_DIR.iterdir())
         cls.REPO_ID = "BeeGass/Group-Theory-Collection"
-        # v1 revision pin: these suites validate the published v1 artifact.
-        # Without it every load follows the repo HEAD, so uploading v2 would
-        # silently swap the data under tests written against v1.
-        cls.REVISION = "878908af8299019d3fe0a2cc180af576e011f465"
+        # Revision pin: this suite validates the published v2 artifact (the
+        # 2026-08 release; regenerated data, seven repaired configs). Without
+        # a pin every load follows the repo HEAD, so a future upload would
+        # silently swap the data under these tests. Bump deliberately, with a
+        # re-baselining, when a new version ships. v1 remains at 878908af.
+        cls.REVISION = "2f336519055a1117ddb852a112d815b75a27e61e"
 
     def get_dataset_name(self, degree):
         """Get the dataset name for a specific degree."""
@@ -351,25 +353,36 @@ class BaseIndividualGroupTest:
 
     # ========== Data Integrity Tests ==========
 
-    def test_no_duplicates_in_dataset(self):
-        """Test that there are no duplicate examples within a dataset."""
+    def test_no_duplicates_among_long_sequences(self):
+        """Rows with sequence_length >= 32 must be pairwise distinct.
+
+        Exact zero duplicates over ALL rows is not a property honest i.i.d.
+        sampling has: a group of order 2 draws length-3 sequences from a space
+        of 8, so among a thousand rows a repeat is a birthday certainty, not a
+        defect (v2's c2 legitimately repeats one short sequence). For
+        sequences of length >= 32 the space is at least 2^32 per length even
+        for the smallest group, so a collision there would really indicate a
+        broken sampler.
+        """
         degrees = self.GROUP_CONFIG["degrees"]
 
         for degree in degrees[:2]:  # Test first 2 degrees
             dataset = self.load_individual_dataset(degree)
 
-            # Create signatures for examples
             seen = set()
             duplicates = []
-
-            for i in range(min(1000, len(dataset))):
+            checked = 0
+            for i in range(min(5000, len(dataset))):
                 sample = dataset[i]
-                signature = (tuple(sample["input_sequence"]), sample["target"])
-
+                if sample["sequence_length"] < 32:
+                    continue
+                checked += 1
+                signature = (sample["input_sequence"], sample["target"])
                 if signature in seen:
-                    duplicates.append(f"Duplicate at index {i}: {signature}")
+                    duplicates.append(f"Duplicate at index {i}")
                 seen.add(signature)
 
+            assert checked > 0, "sample contained no long sequences at all"
             assert len(duplicates) == 0, f"Duplicates found for degree {degree}:\n" + "\n".join(
                 duplicates[:5]
             )

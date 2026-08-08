@@ -34,10 +34,12 @@ class TestDataCorrectness:
 
         cls.USE_LOCAL = cls.LOCAL_DATA_DIR is not None and any(cls.LOCAL_DATA_DIR.iterdir())
         cls.REPO_ID = "BeeGass/Group-Theory-Collection"
-        # v1 revision pin: these suites validate the published v1 artifact.
-        # Without it every load follows the repo HEAD, so uploading v2 would
-        # silently swap the data under tests written against v1.
-        cls.REVISION = "878908af8299019d3fe0a2cc180af576e011f465"
+        # Revision pin: this suite validates the published v2 artifact (the
+        # 2026-08 release; regenerated data, seven repaired configs). Without
+        # a pin every load follows the repo HEAD, so a future upload would
+        # silently swap the data under these tests. Bump deliberately, with a
+        # re-baselining, when a new version ships. v1 remains at 878908af.
+        cls.REVISION = "2f336519055a1117ddb852a112d815b75a27e61e"
 
     def load_dataset_with_metadata(self, dataset_name: str):
         """Load dataset and its metadata (permutation mappings)."""
