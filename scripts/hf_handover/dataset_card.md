@@ -1809,9 +1809,11 @@ configs:
 
 A comprehensive collection of permutation composition datasets for various mathematical groups, organized by computational complexity classes. This dataset is designed for studying the "Illusion of State" phenomenon in state-space models and transformer architectures.
 
-> **Erratum.** Four PSL configs — `psl2_4`, `psl2_8`, `psl2_9` and `psl3_4` —
-> do not contain the group their name claims, and must be excluded from any
-> TC⁰-versus-NC¹ comparison. See the erratum section below for details.
+> **Erratum.** Seven configs do not contain the group their name claims. Four
+> PSL configs — `psl2_4`, `psl2_8`, `psl2_9` and `psl3_4` — hold proper
+> subgroups and must be excluded from any TC⁰-versus-NC¹ comparison. Three
+> quaternion configs — `q8`, `q16`, `q32` — hold dihedral groups (the TC⁰
+> label survives, the family label does not). See the erratum sections below.
 
 ## Overview
 
@@ -1961,7 +1963,7 @@ print(f"Mean length: {lengths.mean():.1f}, Std: {lengths.std():.1f}")
 | Cyclic | C2-C30 (all) | 2-30 | Abelian groups |
 | Dihedral | D3-D20 (all) | 6-40 | Symmetries of regular polygons |
 | Klein | V4 | 4 | Smallest non-cyclic abelian group (isomorphic to Z₂²) |
-| Quaternion | Q8, Q16, Q32 | 8, 16, 32 | Non-abelian 2-groups |
+| Quaternion | Q8, Q16, Q32 | 8, 16, 32 | Non-abelian 2-groups; all three are defective as published, see Erratum below |
 | Elementary Abelian | Z2^[1-5], Z3^[1-4], Z5^[1-4] | Various | Direct products of cyclic groups |
 | Frobenius | F20, F21 | 20, 21 | Transitive permutation groups |
 | Projective Special Linear | PSL(2,2), PSL(2,3) | 6, 12 | Solvable PSL groups |
@@ -2000,8 +2002,30 @@ The order each config actually contains is readable from its own
 
 All PSL configs with prime q — `psl2_2`, `psl2_3`, `psl2_5`, `psl2_7`,
 `psl2_11`, `psl3_2`, `psl3_3`, `psl3_5` — were never affected and are correct.
-The other 82 configs are not PSL groups and are unaffected. In total 90 of the
-94 configs are correct as labelled.
+
+## Erratum: three quaternion configs are dihedral in this revision
+
+`q8`, `q16` and `q32` do not contain generalized quaternion groups. The
+generator dropped the b^2 = a^(2^(k-2)) relation — every a^i b element it
+built squares to the identity — so the enumerated group satisfies the
+dihedral presentation instead:
+
+| config | should be | actually contains |
+|---|---|---|
+| `q8` | Q8, order 8 — exactly one involution | D4, order 8 — five involutions, regular representation |
+| `q16` | Q16, order 16 — exactly one involution | D8, order 16 — nine involutions, regular representation |
+| `q32` | Q32, order 32 — exactly one involution | D16, order 32 — seventeen involutions, regular representation |
+
+Orders, degrees and every row's target are internally consistent, and dihedral
+2-groups are solvable, so the TC⁰ placement still holds. But every
+"quaternion" conclusion drawn from this revision is really about dihedral
+groups, and the three configs duplicate `d4`, `d8` and `d16` abstractly (in
+the regular rather than natural representation). You can verify this from the
+data alone: count the elements p of `q8`'s `permutation_map` with p[p] =
+identity — there are five involutions, where Q8 must have exactly one.
+
+In total 87 of the 94 configs are correct as labelled: the four PSL configs
+above and the three quaternion configs are not.
 
 ## Technical Specifications
 

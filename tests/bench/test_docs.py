@@ -498,6 +498,64 @@ def test_documents_the_v1_psl_erratum(path: Path) -> None:
     assert str(REGISTRY["psl2_7"].order) in text, f"{_doc_id(path)} erratum omits PSL(2,7)'s order"
 
 
+# The v1 quaternion defect is a NAME discrepancy at an unchanged order: the
+# published q8/q16/q32 tables satisfy b^2 = 1 and are the dihedral groups
+# D4/D8/D16 in their regular representations (2^(k-1) + 1 involutions each,
+# where Q_{2^k} must have exactly one). The order-based guard used for the PSL
+# rows cannot express this, so these rows are checked by group NAME on both
+# columns, anchored on the involution language that separates the two families.
+V1_QUATERNION_ACTUAL = {
+    "q8": ("D4", "five involutions"),
+    "q16": ("D8", "nine involutions"),
+    "q32": ("D16", "seventeen involutions"),
+}
+V1_QUATERNION_INTENDED = {"q8": "Q8", "q16": "Q16", "q32": "Q32"}
+
+
+@pytest.mark.parametrize("path", DOCS, ids=_doc_id)
+def test_documents_the_v1_quaternion_erratum(path: Path) -> None:
+    """v1 published q8/q16/q32 are dihedral; a v1 user has to be told.
+
+    Both columns are checked separately, like the PSL erratum above. The
+    intended column must name the quaternion group and its true order; the
+    as-published column must name the dihedral group it actually contains and
+    its involution count, because the involution count is the invariant that
+    distinguishes them (the orders are deliberately equal).
+    """
+    text = path.read_text()
+    assert _ERRATUM_HEADING.search(text), f"{_doc_id(path)} has no erratum section"
+
+    for name, (actual_name, involutions) in V1_QUATERNION_ACTUAL.items():
+        _, intended, published = _erratum_row(text, name)[:3]
+        intended_order = REGISTRY[name].order
+
+        assert re.search(rf"order\s*{intended_order}\b", intended), (
+            f"{_doc_id(path)}: {name} should-be column omits its order "
+            f"{intended_order}: {intended!r}"
+        )
+        assert V1_QUATERNION_INTENDED[name] in _despace(_plain(intended)), (
+            f"{_doc_id(path)}: {name} should-be column does not name "
+            f"{V1_QUATERNION_INTENDED[name]}: {intended!r}"
+        )
+        assert "exactly one involution" in intended, (
+            f"{_doc_id(path)}: {name} should-be column omits the discriminating "
+            f"invariant (exactly one involution): {intended!r}"
+        )
+        assert re.search(rf"\b{actual_name}\b", _plain(published)), (
+            f"{_doc_id(path)}: {name} as-published column does not identify it as "
+            f"{actual_name}: {published!r}"
+        )
+        assert involutions in published, (
+            f"{_doc_id(path)}: {name} as-published column omits its involution count "
+            f"({involutions}): {published!r}"
+        )
+
+    lowered = _collapse(text).lower()
+    assert "void by design" in lowered, (
+        f"{_doc_id(path)} does not say v1 quaternion targets are void by design"
+    )
+
+
 def _lists_the_nc1_psl_family(line: str) -> bool:
     """True for an inventory line enumerating the non-solvable PSL(3, .) groups."""
     bare = line.replace("\\text{", "").replace("{", "").replace("}", "").replace("$", "")

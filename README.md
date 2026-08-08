@@ -21,7 +21,7 @@ This project generates datasets for studying the computational boundaries betwee
 - **Cyclic Groups**: $C_2$ through $C_{30}$ (29 groups)
 - **Dihedral Groups**: $D_3$ through $D_{20}$ (18 groups)
 - **Klein Four-Group**: $V_4$ (isomorphic to $\mathbb{Z}_2^2$)
-- **Quaternion Groups**: $Q_8$, $Q_{16}$, $Q_{32}$
+- **Quaternion Groups**: $Q_8$, $Q_{16}$, $Q_{32}$ — defective in the published v1 data, see [Known defect in v1](#known-defect-in-v1-three-quaternion-configs)
 - **Elementary Abelian**: $\mathbb{Z}_2^k$ for $k \in \{1,2,3,4,5\}$, $\mathbb{Z}_3^k$ for $k \in \{1,2,3,4\}$, $\mathbb{Z}_5^k$ for $k \in \{1,2,3,4\}$ (13 groups)
 - **Frobenius Groups**: $F_{20}$, $F_{21}$
 - **Projective Special Linear**: $\text{PSL}(2,2)$, $\text{PSL}(2,3)$
@@ -151,8 +151,9 @@ produce. Reproducible per item from `(group, length, index, seed)`, independent
 of generation order and of global numpy state. The task-file `schema` field
 versions the format separately from the dataset.
 
-Targets are unchanged between v1 and v2 for 90 of the 94 groups; only the
-sampling scheme differs.
+Targets are unchanged between v1 and v2 for 87 of the 94 groups; only the
+sampling scheme differs. The seven exceptions — four PSL configs and the three
+quaternion configs — are documented in the sections below.
 
 ### Known defect in v1: four PSL groups
 
@@ -175,6 +176,28 @@ TC⁰-versus-NC¹ result computed over the v1 NC¹ set is contaminated. `psl2_9`
 Groups with prime $q$ were never affected and remain valid. If you have used
 these four, exclude them and re-run; v2 builds them correctly.
 
+### Known defect in v1: three quaternion configs
+
+`q8`, `q16` and `q32` do **not** contain generalized quaternion groups. The
+generator dropped the $b^2 = a^{2^{k-2}}$ relation — every $a^i b$ element it
+built squares to the identity — so the enumerated group satisfies the dihedral
+presentation instead:
+
+| group | should be | v1 actually contains |
+|---|---|---|
+| `q8` | Q8, order 8 — exactly one involution | D4, order 8 — five involutions, regular representation |
+| `q16` | Q16, order 16 — exactly one involution | D8, order 16 — nine involutions, regular representation |
+| `q32` | Q32, order 32 — exactly one involution | D16, order 32 — seventeen involutions, regular representation |
+
+Orders, degrees and targets are internally consistent, and dihedral 2-groups
+are solvable, so the TC⁰ label still holds. But every "quaternion" conclusion
+drawn from v1 is really about dihedral groups, and the three configs duplicate
+`d4`, `d8` and `d16` abstractly (in the regular rather than natural
+representation). You can verify from the data alone: count elements $p$ with
+$p[p] = \mathrm{id}$ in `q8`'s `permutation_map` — five involutions, where Q8
+must have exactly one. v2 builds the true quaternion groups; v1 targets for
+these three configs are void by design.
+
 ## Dataset Organization
 
 The datasets are organized in three ways on HuggingFace:
@@ -191,7 +214,7 @@ The datasets are organized in three ways on HuggingFace:
 - Symmetric (solvable): $S_3$, $S_4$
 - Alternating (solvable): $A_3$, $A_4$
 - Klein: $V_4$ (isomorphic to $\mathbb{Z}_2^2$)
-- Quaternion: $Q_8$, $Q_{16}$, $Q_{32}$
+- Quaternion: $Q_8$, $Q_{16}$, $Q_{32}$ — defective in the published v1 data, see [Known defect in v1](#known-defect-in-v1-three-quaternion-configs)
 - Elementary Abelian: $\mathbb{Z}_p^k$ for various primes and powers (13 groups)
 - Frobenius: $F_{20}$, $F_{21}$
 - PSL (solvable): $\text{PSL}(2,2)$, $\text{PSL}(2,3)$

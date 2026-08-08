@@ -19,8 +19,11 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 PACK = _REPO_ROOT / "scripts" / "hf_handover"
 SCRIPTS = ["dedupe_tc0_nc1.sh", "delete_loading_script.sh"]
 
-# The four configs whose data does not match the group their name claims.
-DEFECTIVE_CONFIGS = ["psl2_4", "psl2_8", "psl2_9", "psl3_4"]
+# The seven configs whose data does not match the group their name claims:
+# four PSL configs holding proper subgroups, and the three quaternion configs,
+# which hold dihedral groups (the generator dropped the b^2 = a^(2^(k-2))
+# twist until 2026-08).
+DEFECTIVE_CONFIGS = ["psl2_4", "psl2_8", "psl2_9", "psl3_4", "q8", "q16", "q32"]
 
 
 def _card() -> str:
@@ -127,6 +130,15 @@ def test_card_carries_the_psl_erratum() -> None:
         assert config in text, config
     # The operative instruction, not just the observation.
     assert "exclude these four" in text.lower()
+
+
+def test_card_carries_the_quaternion_erratum() -> None:
+    """The card must tell v1 users the quaternion configs are dihedral."""
+    text = _unwrapped(PACK / "dataset_card.md")
+    for dihedral in ["D4", "D8", "D16"]:
+        assert dihedral in text, f"card never names {dihedral}"
+    assert "exactly one involution" in text.lower()
+    assert "87 of the 94" in text, "card must state the corrected correct-config count"
 
 
 def test_card_flags_the_trees_the_pack_later_deletes() -> None:
