@@ -51,3 +51,19 @@ def test_last_element_acts_on_the_point_first():
 def test_rejects_wrong_degree():
     with pytest.raises(ValueError, match="degree"):
         compose_sequence([np.array([1, 0])], degree=3)
+
+
+def test_the_module_docstring_worked_example_runs() -> None:
+    """Execute compose.py's doctest, which default addopts never run.
+
+    The module docstring carries the normative worked example of the
+    composition convention; without --doctest-modules in addopts it was
+    documentation only. Running it here makes the example load-bearing.
+    """
+    import doctest
+
+    import gdg.bench.compose
+
+    result = doctest.testmod(gdg.bench.compose)
+    assert result.attempted >= 2, "the worked example has disappeared"
+    assert result.failed == 0

@@ -4,8 +4,9 @@ Examples for working with local permutation group datasets.
 This demonstrates loading and processing datasets from the local individual_datasets directory.
 """
 
-from datasets import load_from_disk
 from pathlib import Path
+
+from datasets import load_from_disk
 
 
 def example_single_group_local():
@@ -169,7 +170,9 @@ def example_dataset_statistics():
                 example = dataset["train"][0]
                 group_name = dataset_path.name.replace("_data", "").upper()
                 print(
-                    f"{group_name:<15} {example['group_order']:<10} {example['group_degree']:<10} {len(dataset['train']):<10} {len(dataset['test']):<10}"
+                    f"{group_name:<15} {example['group_order']:<10} "
+                    f"{example['group_degree']:<10} {len(dataset['train']):<10} "
+                    f"{len(dataset['test']):<10}"
                 )
         except Exception as e:
             print(f"Error loading {dataset_path.name}: {e}")

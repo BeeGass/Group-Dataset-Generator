@@ -13,9 +13,7 @@ def example_single_group_streaming():
 
     try:
         # Load S5 (symmetric group) in streaming mode
-        dataset = load_dataset(
-            "BeeGass/Group-Theory-Collection", name="s5", streaming=True
-        )
+        dataset = load_dataset("BeeGass/Group-Theory-Collection", name="s5", streaming=True)
 
         # Access the train split
         train_stream = dataset["train"]
@@ -30,11 +28,9 @@ def example_single_group_streaming():
                 print(f"  Input: {example['input_sequence']}")
                 print(f"  Target: {example['target']}")
                 print(f"  Length: {example['sequence_length']}")
-                print(
-                    f"  Group: {example['group_type']} (order {example['group_order']})"
-                )
+                print(f"  Group: {example['group_type']} (order {example['group_order']})")
             else:
-                print(f"  Warning: Unexpected data format")
+                print("  Warning: Unexpected data format")
                 print(f"  Type: {type(example)}")
                 if isinstance(example, dict):
                     print(f"  Keys: {list(example.keys())}")
@@ -53,9 +49,7 @@ def example_filter_by_length_streaming():
     print("\n=== Example 2: Filter by Length in Streaming ===")
 
     # Load C10 (cyclic group) in streaming mode
-    dataset = load_dataset(
-        "BeeGass/Group-Theory-Collection", name="c10", streaming=True
-    )
+    dataset = load_dataset("BeeGass/Group-Theory-Collection", name="c10", streaming=True)
 
     # Filter for sequences of length 16
     filtered_stream = dataset["train"].filter(lambda x: x["sequence_length"] == 16)
@@ -83,7 +77,7 @@ def example_multiple_groups_streaming():
 
     # Process one example from each group
     print("\nOne example from each group:")
-    for group, stream in zip(groups, datasets):
+    for group, stream in zip(groups, datasets, strict=True):
         example = next(iter(stream))
         print(f"\n{group.upper()}:")
         print(f"  Input: {example['input_sequence']}")
@@ -97,9 +91,7 @@ def example_complexity_class_streaming():
 
     # TC^0 (solvable) example
     print("\nTC^0 Group - F20 (Frobenius):")
-    tc0_dataset = load_dataset(
-        "BeeGass/Group-Theory-Collection", name="f20", streaming=True
-    )
+    tc0_dataset = load_dataset("BeeGass/Group-Theory-Collection", name="f20", streaming=True)
     tc0_example = next(iter(tc0_dataset["train"]))
     print(f"  Order: {tc0_example['group_order']}")
     print(f"  Degree: {tc0_example['group_degree']}")
@@ -107,9 +99,7 @@ def example_complexity_class_streaming():
 
     # NC^1 (non-solvable) example
     print("\nNC^1 Group - M11 (Mathieu):")
-    nc1_dataset = load_dataset(
-        "BeeGass/Group-Theory-Collection", name="m11", streaming=True
-    )
+    nc1_dataset = load_dataset("BeeGass/Group-Theory-Collection", name="m11", streaming=True)
     nc1_example = next(iter(nc1_dataset["train"]))
     print(f"  Order: {nc1_example['group_order']}")
     print(f"  Degree: {nc1_example['group_degree']}")
@@ -149,7 +139,7 @@ def example_large_group_streaming():
     dataset = load_dataset("BeeGass/Group-Theory-Collection", name="s7", streaming=True)
 
     print("\nS7 (Symmetric group on 7 elements):")
-    print(f"  Order: 5040 (7!)")
+    print("  Order: 5040 (7!)")
 
     # Count examples by length without loading all data
     length_counts = {}
@@ -160,7 +150,7 @@ def example_large_group_streaming():
         if i >= 1000:  # Sample first 1000
             break
 
-    print(f"\nLength distribution (first 1000 examples):")
+    print("\nLength distribution (first 1000 examples):")
     for length in sorted(length_counts.keys())[:5]:
         print(f"  Length {length}: {length_counts[length]} examples")
 

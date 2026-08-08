@@ -151,8 +151,10 @@ def test_card_flags_the_trees_the_pack_later_deletes() -> None:
     text = _unwrapped(PACK / "dataset_card.md")
     assert "TC0/" in text and "NC1/" in text, "still present, so still documented"
     assert "slated for removal" in text.lower()
-    # The concrete consequence, next to the call that breaks.
-    assert 'data_dir="TC0/...") stop working' in text or "stop working" in text
+    # The concrete consequence, next to the call that breaks. The old first
+    # disjunct here never matched any card revision, degrading the guard to
+    # "the phrase appears somewhere"; anchor the actual sentence instead.
+    assert 'data_dir="NC1/..."` stop working' in text
 
 
 def test_card_preserves_the_yaml_front_matter() -> None:

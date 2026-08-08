@@ -281,7 +281,14 @@ def test_non_solvable_names_are_exactly_the_nc1_set() -> None:
 
 
 def test_solvable_and_non_solvable_sets_partition_the_registry() -> None:
-    assert SOLVABLE_NAMES.isdisjoint(NON_SOLVABLE_NAMES)
+    """Every registry group is in exactly one of the two expected sets.
+
+    Asserted per group against the registry rather than as a relation between
+    the two test constants (their disjointness alone says nothing about
+    production code).
+    """
+    for spec in registry.REGISTRY.values():
+        assert (spec.name in SOLVABLE_NAMES) != (spec.name in NON_SOLVABLE_NAMES), spec.name
     assert set(registry.REGISTRY) == SOLVABLE_NAMES | NON_SOLVABLE_NAMES
 
 
@@ -330,9 +337,12 @@ def test_family_and_params_match_the_group_name() -> None:
         assert dict(spec.params) == _expected_params(name), name
 
 
-def test_spec_name_matches_its_registry_key() -> None:
-    for key, spec in registry.REGISTRY.items():
-        assert spec.name == key
+# A test asserting `spec.name == key` for REGISTRY items was removed here:
+# the registry is built as `{spec.name: spec}`, so the key is derived from the
+# exact value the assertion compared it against and the test could not fail.
+# The real hazard a name mix-up creates - two specs colliding on one name and
+# one silently vanishing - is caught by the exact-name-set tests above, which
+# pin all 94 names individually.
 
 
 def test_get_unknown_group_suggests_near_matches() -> None:

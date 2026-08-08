@@ -38,6 +38,9 @@ DOCS = [README, HF_README]
 # import a module that no longer exists and to register groups in a file this
 # repo deleted, so following it produced a generator that could not import.
 ALL_DOCS = [README, HF_README, ARCHITECTURE, CONTRIBUTING]
+# Documents whose text spells out the full composition chain; ARCHITECTURE
+# carries it in ASCII and was previously excluded from the formula check.
+FORMULA_DOCS = [README, HF_README, ARCHITECTURE]
 
 
 def _doc_id(path: Path) -> str:
@@ -113,10 +116,18 @@ def _index_tokens(segment: str) -> list[str]:
 
 
 def _formula_segment(text: str) -> str:
-    """The composition chain, e.g. ``p_1 \\circ p_2 \\circ \\cdots \\circ p_n``."""
+    """The composition chain, e.g. ``p_1 \\circ p_2 \\circ \\cdots \\circ p_n``.
+
+    Also recognises the ASCII spelling ``p_1 . p_2 . ... . p_n`` that
+    docs/ARCHITECTURE.md uses, so that document's chain is checked too rather
+    than deliberately excluded.
+    """
     for line in text.splitlines():
         if "∘" in line or "\\circ" in line:
             return line.split(",")[0]
+    ascii_chain = re.search(r"`p_1( \. (?:p_\w+|\.\.\.))+`", text)
+    if ascii_chain:
+        return ascii_chain.group()
     raise AssertionError("no composition formula found")
 
 
@@ -151,7 +162,7 @@ def _probe_permutations() -> list[np.ndarray]:
     return [rng.permutation(5) for _ in range(3)]
 
 
-@pytest.mark.parametrize("path", DOCS, ids=_doc_id)
+@pytest.mark.parametrize("path", FORMULA_DOCS, ids=_doc_id)
 def test_stated_formula_orders_the_factors_the_way_the_code_composes(path: Path) -> None:
     """The written chain must start at p_1, matching what the code computes.
 

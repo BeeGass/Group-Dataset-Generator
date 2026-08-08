@@ -375,11 +375,10 @@ class BaseIndividualGroupTest:
             )
 
     def test_train_test_split_ratio(self):
-        """Test the train share of the split.
+        """Every published group ships exactly 100,000 train and 20,000 test rows.
 
-        Every published group ships 100,000 train and 20,000 test rows, a train
-        share of 0.833. The bound below is the pre-existing tolerance and is
-        kept as-is; it is wider than the published split needs.
+        Exact lengths, not a ratio band: the old [0.75, 0.85] tolerance would
+        have accepted a split that lost tens of thousands of rows.
         """
         degrees = self.GROUP_CONFIG["degrees"]
 
@@ -387,12 +386,11 @@ class BaseIndividualGroupTest:
             train_dataset = self.load_individual_dataset(degree, split="train")
             test_dataset = self.load_individual_dataset(degree, split="test")
 
-            total = len(train_dataset) + len(test_dataset)
-            train_ratio = len(train_dataset) / total
-
-            assert 0.75 <= train_ratio <= 0.85, (
-                f"Degree {degree}: train ratio {train_ratio:.2f} outside "
-                f"expected range [0.75, 0.85]"
+            assert len(train_dataset) == 100_000, (
+                f"Degree {degree}: train split has {len(train_dataset)} rows"
+            )
+            assert len(test_dataset) == 20_000, (
+                f"Degree {degree}: test split has {len(test_dataset)} rows"
             )
 
     def test_no_train_test_leakage(self):

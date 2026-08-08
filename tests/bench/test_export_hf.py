@@ -38,7 +38,6 @@ from gdg.bench import TASK_SCHEMA, registry
 from gdg.bench.compose import compose_sequence
 from gdg.bench.errors import GroupNotClosedError
 from gdg.bench.export_hf import _build_split, export_group
-from gdg.bench.generate import generate_tasks
 from gdg.bench.groups import build_elements, element_index_map
 from gdg.bench.registry import GroupSpec
 from gdg.bench.sampling import item_rng
@@ -752,25 +751,6 @@ def test_cli_export_hf_rejects_non_positive_counts(
     assert excinfo.value.code == 2
     assert flag in capsys.readouterr().err
     assert not out.exists()
-
-
-def test_the_cli_normalises_the_repeated_length_the_library_rejects(tmp_path: Path) -> None:
-    """The two halves of one boundary, which only bite together.
-
-    ``generate_tasks`` now refuses a repeated length with :class:`ValueError`,
-    which :func:`gdg.cli.main` does not catch - it catches only ``GdgError`` and
-    ``OSError``. So if the CLI ever stopped normalising ``--lengths``, that
-    refusal would reach the user as a traceback instead of a usage error. This
-    lives here rather than in ``test_cli.py`` only because that file is owned by
-    a concurrent change; it belongs beside the other ``generate`` CLI tests.
-    """
-    with pytest.raises(ValueError, match="repeats"):
-        generate_tasks(registry.get("s3"), lengths=(4, 4), n=1, seed=0)
-
-    out = tmp_path / "tasks.jsonl"
-    argv = ["generate", "--group", "s3", "--lengths", "4,4,8", "--n", "1", "--out", str(out)]
-    assert main(argv) == 0
-    assert out.exists()
 
 
 # ---------------------------------------------------------------------------
