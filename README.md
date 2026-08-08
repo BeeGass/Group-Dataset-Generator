@@ -231,13 +231,20 @@ Group-Dataset-Generator/
 │   ├── bench/                      # Benchmark engine
 │   │   ├── compose.py              # Sequence composition
 │   │   ├── errors.py               # Error hierarchy
+│   │   ├── export_hf.py            # HuggingFace corpus export
+│   │   ├── generate.py             # Deterministic sweep generation
 │   │   ├── groups.py               # Element construction from a spec
 │   │   ├── protocols.py            # Structural interfaces
 │   │   ├── registry.py             # Declarative spec for all 94 groups
 │   │   ├── render/                 # Sequence renderers
+│   │   │   ├── cycle.py            # Cycle notation (the default)
+│   │   │   ├── index.py            # Raw indices, as published in v1
+│   │   │   └── inline.py           # Fixed-width one-line arrays
 │   │   ├── sampling.py             # Per-item deterministic RNG derivation
 │   │   ├── table.py                # Cached group table
-│   │   └── task.py                 # Self-describing JSONL task files
+│   │   ├── task.py                 # Self-describing JSONL task files
+│   │   └── verify.py               # Independent recomputation of a task file
+│   ├── cli.py                      # Command-line entry point (the gdg command)
 │   └── generators/                 # Element generators, one per family
 │       ├── alternating.py          # Alternating groups (An)
 │       ├── cyclic.py               # Cyclic groups (Cn)

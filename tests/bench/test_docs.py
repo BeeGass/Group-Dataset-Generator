@@ -366,6 +366,46 @@ def test_project_structure_lists_only_paths_that_exist(path: Path) -> None:
     assert not missing, f"{_doc_id(path)} lists paths that do not exist: {missing}"
 
 
+def _documented_modules() -> list[str]:
+    """Every ``gdg`` module a structure tree is expected to name.
+
+    ``__init__.py`` files carry no behaviour worth advertising, and a
+    leading-underscore module is private by convention, so neither is required.
+    Everything else is public surface: if it is not in the tree, a reader has no
+    way to learn it exists.
+    """
+    modules = [
+        str(source.relative_to(REPO_ROOT))
+        for source in sorted((REPO_ROOT / "gdg").rglob("*.py"))
+        if source.name != "__init__.py" and not source.name.startswith("_")
+    ]
+    assert len(modules) >= 20, f"found only {len(modules)} gdg modules; the glob is broken"
+    return modules
+
+
+@pytest.mark.parametrize("path", [README, ARCHITECTURE], ids=_doc_id)
+def test_project_structure_lists_every_module(path: Path) -> None:
+    """The reverse direction, which the check above cannot see.
+
+    ``test_project_structure_lists_only_paths_that_exist`` verifies that every
+    path *written down* exists. That is one-directional: a module absent from
+    the tree is invisible to it, and three were. README omitted ``gdg/cli.py``,
+    and both trees omitted ``gdg/bench/generate.py``, ``gdg/bench/verify.py``
+    and ``gdg/bench/export_hf.py`` - the last of which had been added only one
+    commit earlier, which is exactly how a tree rots.
+
+    Directories are not treated as covering their contents. Collapsing
+    ``render/`` to a single line would re-open the same hole one level down,
+    so the renderers are enumerated too.
+    """
+    listed = {entry for entry, _ in _tree_paths(path.read_text())}
+    undocumented = [module for module in _documented_modules() if module not in listed]
+    assert not undocumented, (
+        f"{_doc_id(path)} project-structure tree omits {undocumented}; every public gdg "
+        f"module belongs in it"
+    )
+
+
 def test_readme_documents_the_cli_not_a_module_path() -> None:
     text = README.read_text()
     for command in ["gdg groups", "gdg generate", "gdg verify"]:
