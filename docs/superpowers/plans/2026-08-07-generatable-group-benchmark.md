@@ -4476,7 +4476,17 @@ Expected: clean. Fix whatever remains in `tests/test_hf_streaming.py` — the is
 Run: `.venv/bin/python -m ruff format --check gdg tests scripts`
 Expected: clean.
 
-- [ ] **Step 6: Remove the stale packaging exclusion**
+- [ ] **Step 6: Fix the two documentation files Task 16 could not reach**
+
+Task 16 was scoped to `README.md`, `docs/HF_README.md` and `docs/ARCHITECTURE.md`. Two defects sit outside that allowlist and belong here, because this task is what makes them wrong.
+
+**`docs/CONTRIBUTING.md` instructs contributors to write broken code.** It tells them to `from ..base_generator import BaseGroupGenerator` — deleted in Task 2 — and to register new groups in `gdg/generate_all.py`, which Step 1 of this task deletes. Following it today produces a generator that cannot import. Rewrite it for the current architecture: generators are plain classes conforming to the `GroupGenerator` Protocol in `gdg/bench/protocols.py`, take their parameters in a typed `__init__`, expose a nullary `generate_group()`, and are registered by adding a `GroupSpec` to `gdg/bench/registry.py` plus an entry in `gdg/bench/groups.py`'s `_GENERATORS` map. State that element ordering is a public contract and must never change for an already-published group.
+
+**`docs/HF_README.md` still claims an "80/20 ratio".** Both numbers are wrong: every published `metadata.json` reports 100 000 train / 20 000 test. Task 16 left it because verifying needed network; it has since been confirmed from published metadata. Correct it.
+
+Add both files to the doc list in `tests/bench/test_docs.py` so they are covered by the same checks.
+
+- [ ] **Step 7: Remove the stale packaging exclusion**
 
 In `pyproject.toml`, delete this block — those directories have not existed for several commits:
 
@@ -4485,7 +4495,7 @@ In `pyproject.toml`, delete this block — those directories have not existed fo
 exclude = ["a5_data", "s3_data", "s4_data", "s5_data"]
 ```
 
-- [ ] **Step 7: Run the full suite**
+- [ ] **Step 8: Run the full suite**
 
 Run: `lease run --cpus 8 --mem 16G --time 1h -- .venv/bin/python -m pytest tests/ -v -m "not network"`
 Expected: PASS with no collection errors.
@@ -4493,7 +4503,7 @@ Expected: PASS with no collection errors.
 Then: `.venv/bin/python -m mypy gdg/bench gdg/cli.py && .venv/bin/python -m ruff check gdg tests && .venv/bin/python -m ruff format --check gdg tests`
 Expected: clean.
 
-- [ ] **Step 8: Commit**
+- [ ] **Step 9: Commit**
 
 ```bash
 git add -A
