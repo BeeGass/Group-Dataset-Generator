@@ -27,6 +27,12 @@ from gdg.bench.render import (
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
+# Registration-failure tests assert that nothing was registered afterwards, so
+# the name they attempt must be one no real renderer will ever claim. Using a
+# planned name such as "cycle" or "inline" turns those assertions into a
+# time bomb that fires when that renderer lands. Keep this fictional.
+_NEVER_A_RENDERER = "definitely-not-a-renderer"
+
 
 def _elements(name: str) -> dict[int, tuple[int, ...]]:
     return {
@@ -55,7 +61,7 @@ def test_index_renderer_is_registered() -> None:
 
 def test_unknown_renderer_lists_alternatives() -> None:
     with pytest.raises(RendererError) as exc:
-        get_renderer("nope")
+        get_renderer(_NEVER_A_RENDERER)
     assert "index" in str(exc.value)
 
 
@@ -96,7 +102,50 @@ def test_index_renderer_rejects_the_first_index_past_the_end() -> None:
     assert spec.order == 6
     assert renderer.parse_answer("5", spec, elements) == 5
     assert renderer.parse_answer("6", spec, elements) is None
-    assert renderer.parse_answer("-1", spec, elements) is None
+
+
+@pytest.mark.parametrize(
+    ("text", "why"),
+    [
+        pytest.param("-1", "a negative index", id="negative"),
+        pytest.param("3²", "isdigit() accepts superscripts", id="superscript"),
+        pytest.param("②", "isdigit() accepts enclosed digits", id="enclosed"),
+        pytest.param("1" * 5000, "int() refuses more than 4300 digits", id="oversized"),
+    ],
+)
+def test_parse_answer_returns_none_rather_than_raising(text: str, why: str) -> None:
+    """Unparseable output must come back as None, never as an exception.
+
+    That is the entire reason parse_answer returns None: a runner scores a parse
+    failure as a wrong answer and keeps going, so anything raised here aborts a
+    whole sweep over one piece of model junk.
+
+    Each case reaches int() past a plausible guard. "3²" and "②" are
+    True for isdigit() but ValueError for int(), which is what the original
+    isdigit() check let through. Five thousand digits are True for isdecimal()
+    too, and still ValueError -- a model stuck repeating a token is exactly how
+    input that long arrives. "-1" is rejected before int() is reached, so it
+    pins the contract rather than the branch.
+    """
+    spec = registry.get("s3")
+    renderer = get_renderer("index")
+    assert renderer.parse_answer(text, spec, _elements("s3")) is None, why
+
+
+@pytest.mark.parametrize("text", ["+5", "1_0"], ids=["signed", "underscored"])
+def test_parse_answer_accepts_only_bare_decimal_digits(text: str) -> None:
+    """Strings int() would happily take, but that are not the rendered format.
+
+    ``int("+5")`` is 5 and ``int("1_0")`` is 10, so a parser built on int() alone
+    would score these as answers. Accepting notation the renderer never emits is
+    silent leniency in scoring, which is worse than refusing to parse. The
+    isdecimal() guard is what rejects them, and this is the only place its
+    contribution is visible: every other rejection here would also be caught by
+    the ValueError guard behind it.
+    """
+    spec = registry.get("s3")
+    renderer = get_renderer("index")
+    assert renderer.parse_answer(text, spec, _elements("s3")) is None
 
 
 def test_index_renderer_tolerates_surrounding_whitespace() -> None:
@@ -171,5 +220,5 @@ def test_registering_under_a_name_the_class_disagrees_with_is_rejected() -> None
     nothing at generation time to notice.
     """
     with pytest.raises(RendererError, match="names itself"):
-        register_renderer("cycle")(_Mislabelled)
-    assert "cycle" not in available_renderers()
+        register_renderer(_NEVER_A_RENDERER)(_Mislabelled)
+    assert _NEVER_A_RENDERER not in available_renderers()

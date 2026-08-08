@@ -30,9 +30,25 @@ class IndexRenderer:
         return str(target)
 
     def parse_answer(self, text: str, spec: GroupSpec, elements: Elements) -> int | None:
-        """Parse a bare index, returning None if absent or out of range."""
+        """Parse a bare index, returning None if absent or out of range.
+
+        Never raises. A runner scores unparseable output as a wrong answer and
+        carries on, so any exception escaping here would abort a whole sweep
+        over one piece of model junk.
+        """
         stripped = text.strip()
-        if not stripped.isdigit():
+        # isdecimal(), not isdigit(): isdigit() also accepts superscripts and
+        # enclosed digits such as "3²" and "②", which int() then
+        # rejects with ValueError.
+        if not stripped.isdecimal():
             return None
-        value = int(stripped)
+        try:
+            value = int(stripped)
+        except ValueError:
+            # CPython refuses int() on more than 4300 digits, and a model stuck
+            # repeating a token is precisely how input that long arrives.
+            return None
+        # The lower bound cannot trip while the guard above is isdecimal(), which
+        # admits no sign character. It is kept so the accepted range stays stated
+        # in one place if that guard is ever loosened.
         return value if 0 <= value < spec.order else None
