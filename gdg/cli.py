@@ -27,7 +27,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from gdg.bench import registry
-from gdg.bench.errors import GdgError
+from gdg.bench.errors import GdgError, TaskFileError
 from gdg.bench.generate import generate_tasks
 from gdg.bench.render import available_renderers, get_renderer
 from gdg.bench.task import write_tasks
@@ -212,6 +212,8 @@ def _cmd_export_hf(args: argparse.Namespace) -> int:
         UnknownGroupError: If the selector matches no group, or a matched
             group's family has no registered generator.
         GroupNotClosedError: If a composition escapes the element set.
+        TaskFileError: If a destination already holds files and ``--force``
+            was not given.
         OSError: If the output cannot be written.
     """
     # Deferred: importing gdg.bench.export_hf pulls in `datasets`, which costs a
@@ -223,9 +225,32 @@ def _cmd_export_hf(args: argparse.Namespace) -> int:
     train: int = args.train
     test: int = args.test
     seed: int = args.seed
+    force: bool = args.force
     out = Path(args.out)
 
     specs = registry.selectors([group])
+
+    # Refuse to write into directories that already hold files. save_to_disk
+    # overwrites the files it writes but leaves anything else - a stale
+    # metadata.json, another group's shards, a half-finished previous run - and
+    # an upload of the merged directory would ship those stale files as if
+    # they were part of this export. Checked for every destination before any
+    # export starts, so the refusal cannot strand a partial run.
+    if not force:
+        occupied = []
+        for spec in specs:
+            destination = out if len(specs) == 1 else out / spec.name
+            if destination.exists() and any(destination.iterdir()):
+                occupied.append(str(destination))
+        if occupied:
+            shown = ", ".join(occupied[:5])
+            more = f" (and {len(occupied) - 5} more)" if len(occupied) > 5 else ""
+            raise TaskFileError(
+                f"refusing to export into non-empty {shown}{more}; exports belong in a "
+                f"fresh directory so stale files cannot ship with them. Pass --force to "
+                f"overwrite in place."
+            )
+
     for spec in specs:
         destination = out if len(specs) == 1 else out / spec.name
         export_group(spec, train, test, seed, destination)
@@ -324,6 +349,13 @@ def _build_parser() -> argparse.ArgumentParser:
         required=True,
         help="output directory, holding one subdirectory per group when the selector "
         "expands to several",
+    )
+    export.add_argument(
+        "--force",
+        action="store_true",
+        help="export into a non-empty destination, overwriting in place; without this "
+        "flag a destination already holding files is refused so stale files from an "
+        "earlier run cannot ship with a fresh export",
     )
     export.set_defaults(func=_cmd_export_hf)
 

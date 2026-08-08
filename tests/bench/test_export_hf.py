@@ -799,3 +799,64 @@ def test_export_first_row_matches_pinned_values() -> None:
     assert first_sequence.split()[:10] == ["4", "0", "0", "3", "3", "4", "4", "2", "3", "2"]
     digest = hashlib.sha256(first_sequence.encode()).hexdigest()
     assert digest == "aa6ca59eeb350ced2b0add97aabe254a57158c88faf3f45e841613230a9c0c0e"
+
+
+def test_export_refuses_a_non_empty_destination(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Stale files from an earlier run must not ship inside a fresh export.
+
+    save_to_disk overwrites its own files but leaves everything else, so
+    exporting into a directory that already holds files would merge two runs
+    into one artifact. The refusal happens before anything is written.
+    """
+    out = tmp_path / "dump"
+    out.mkdir()
+    (out / "stale.txt").write_text("left over from a previous run")
+
+    code = main(["export-hf", "--group", "s3", "--train", "2", "--test", "1", "--out", str(out)])
+
+    assert code == 2
+    assert "non-empty" in capsys.readouterr().err
+    assert (out / "stale.txt").read_text() == "left over from a previous run"
+    assert not (out / "metadata.json").exists(), "nothing may be written on refusal"
+
+
+def test_export_force_overwrites_in_place(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "dump"
+    out.mkdir()
+    (out / "stale.txt").write_text("survives, by explicit request")
+
+    code = main(
+        [
+            "export-hf",
+            "--group",
+            "s3",
+            "--train",
+            "2",
+            "--test",
+            "1",
+            "--out",
+            str(out),
+            "--force",
+        ]
+    )
+
+    assert code == 0
+    assert (out / "metadata.json").exists()
+
+
+def test_export_into_a_fresh_or_empty_directory_needs_no_flag(tmp_path: Path) -> None:
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert (
+        main(["export-hf", "--group", "s3", "--train", "2", "--test", "1", "--out", str(empty)])
+        == 0
+    )
+    fresh = tmp_path / "fresh"
+    assert (
+        main(["export-hf", "--group", "s3", "--train", "2", "--test", "1", "--out", str(fresh)])
+        == 0
+    )
