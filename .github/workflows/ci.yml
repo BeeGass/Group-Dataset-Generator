@@ -1,0 +1,48 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - name: Sync environment
+        run: uv sync --frozen
+      - name: Lint
+        run: |
+          uvx ruff check gdg tests examples
+          uvx ruff format --check gdg tests examples
+      - name: Type-check (ty, the enforced scope)
+        run: uvx ty check gdg/bench gdg/generators tests/bench
+      - name: Type-check (mypy)
+        run: uv run mypy
+      - name: Tests (offline subset)
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: uv run pytest tests -m "not network and not slow" -q
+
+  # The network suites validate the published HuggingFace artifact at a pinned
+  # revision. Scheduled rather than per-push: they cost minutes of downloads
+  # and their failures indicate Hub or artifact drift, not a broken commit.
+  network-validation:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push'
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - name: Sync environment
+        run: uv sync --frozen
+      - name: Full suite including network and slow
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: uv run pytest tests -q
