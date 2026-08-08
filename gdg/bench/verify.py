@@ -22,6 +22,14 @@ Semantic fields
     is a permutation of exactly ``range(degree)``, every key in ``elements``
     denotes an element of a group of that ``order``, and every index a record
     references is present in ``elements``.
+
+Answer coherence
+    Every record's ``answer``, parsed by the manifest's own renderer against
+    the manifest's own elements, names exactly ``record.target``. The answer
+    string is what a scored run compares model output against, so an answer
+    naming the wrong element corrupts scores even when every target is right.
+    This check was previously unowned; it lives here because scoring is
+    defined here.
 """
 
 from __future__ import annotations
@@ -30,14 +38,16 @@ from collections import Counter
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TypeGuard
+from typing import TypeGuard, cast
 
 import numpy as np
 
 from gdg.bench.compose import compose_sequence
-from gdg.bench.errors import TaskFileError
+from gdg.bench.errors import RendererError, TaskFileError
 from gdg.bench.groups import build_elements, table_sha256
+from gdg.bench.registry import GroupSpec
 from gdg.bench.registry import get as get_spec
+from gdg.bench.render import Renderer, get_renderer
 from gdg.bench.task import Manifest, Task, read_tasks, read_tasks_text
 
 __all__ = ["VerifyReport", "verify_against_registry", "verify_file"]
@@ -256,7 +266,30 @@ def _missing_elements(task: Task, manifest: Manifest) -> list[object]:
     return missing
 
 
-def _check_task(task: Task, manifest: Manifest, elements_usable: bool) -> list[str]:
+@dataclass(frozen=True)
+class _ManifestSpec:
+    """The slice of a GroupSpec that renderers read while parsing answers.
+
+    Built from the manifest alone, so the answer check keeps verify_file's
+    self-describing guarantee: parse_answer implementations consult only
+    ``degree`` (cycle, inline), ``order`` (index) and ``name``, and every one
+    of those is a validated manifest field. Passed to renderers through
+    ``cast`` because the Protocol names the concrete GroupSpec; constructing a
+    real GroupSpec here would route ``order``/``degree`` through the registry
+    table, which this module must never consult.
+    """
+
+    name: str
+    degree: int
+    order: int
+
+
+def _check_task(
+    task: Task,
+    manifest: Manifest,
+    elements_usable: bool,
+    renderer: Renderer | None,
+) -> list[str]:
     """Check one record against the manifest and recompute its target.
 
     Args:
@@ -266,6 +299,9 @@ def _check_task(task: Task, manifest: Manifest, elements_usable: bool) -> list[s
             When they did not, nothing in the file can be recomputed, and saying
             so is the whole point: a record must not be reported as passing a
             check that never ran.
+        renderer: The manifest's renderer, when it resolved and the manifest
+            fields it reads are usable; ``None`` skips the answer check (the
+            file-level failure for that is logged once by the caller).
 
     Returns:
         One message per problem. An empty list means the record verified.
@@ -301,7 +337,39 @@ def _check_task(task: Task, manifest: Manifest, elements_usable: bool) -> list[s
             f"{task.id}: recomputed {[int(x) for x in product]}, "
             f"file claims target {task.target} = {list(manifest.elements[task.target])}"
         )
+
+    if renderer is not None:
+        problems.extend(_check_answer(task, manifest, renderer))
     return problems
+
+
+def _check_answer(task: Task, manifest: Manifest, renderer: Renderer) -> list[str]:
+    """Check that the record's ``answer`` names its ``target``.
+
+    The answer is what a scored run compares model output against, so an
+    answer that parses to a different element - or to nothing - makes every
+    score computed from the file wrong even when the targets are right. The
+    round-trip uses the manifest's own renderer and elements only.
+
+    Args:
+        task: Record whose referenced elements are known present and valid.
+        manifest: Manifest read from the same file.
+        renderer: The manifest's renderer.
+
+    Returns:
+        One message per problem, empty when the answer names the target.
+    """
+    if not isinstance(task.answer, str):
+        return [f"{task.id}: answer {task.answer!r} is not a string"]
+    spec = cast("GroupSpec", _ManifestSpec(manifest.group, manifest.degree, manifest.order))
+    parsed = renderer.parse_answer(task.answer, spec, manifest.elements)
+    if parsed is None:
+        return [f"{task.id}: answer {task.answer!r} does not parse to any element in the manifest"]
+    if parsed != task.target:
+        return [
+            f"{task.id}: answer {task.answer!r} names element {parsed}, target is {task.target}"
+        ]
+    return []
 
 
 def _check_record_counts(manifest: Manifest, seen: Sequence[object]) -> list[str]:
@@ -425,12 +493,14 @@ def _verify(manifest: Manifest, tasks: Iterable[Task]) -> VerifyReport:
     log = _FailureLog()
     log.extend(manifest_problems)
 
+    renderer = _resolve_renderer(manifest, elements_usable, log)
+
     checked = passed = 0
     seen_lengths: list[object] = []
     for task in tasks:
         checked += 1
         seen_lengths.append(task.length)
-        problems = _check_task(task, manifest, elements_usable)
+        problems = _check_task(task, manifest, elements_usable, renderer)
         if problems:
             log.extend(problems)
         else:
@@ -439,6 +509,36 @@ def _verify(manifest: Manifest, tasks: Iterable[Task]) -> VerifyReport:
     log.extend(_check_record_counts(manifest, seen_lengths))
 
     return VerifyReport(checked=checked, passed=passed, failed=log.count, failures=log.messages)
+
+
+def _resolve_renderer(
+    manifest: Manifest, elements_usable: bool, log: _FailureLog
+) -> Renderer | None:
+    """Resolve the manifest's renderer for the answer check, or explain why not.
+
+    Args:
+        manifest: Manifest read from the file.
+        elements_usable: Whether the manifest's permutations passed validation.
+        log: Failure log; an unresolvable renderer is one file-level failure.
+
+    Returns:
+        The renderer when answers can be checked, otherwise ``None``. Skipping
+        silently is only correct when the reason is already reported: a
+        malformed manifest has its own failures, while an unknown or malformed
+        renderer name is logged here.
+    """
+    if not isinstance(manifest.renderer, str):
+        log.add(f"manifest: renderer {manifest.renderer!r} is not a string; answers not checked")
+        return None
+    try:
+        renderer = get_renderer(manifest.renderer)
+    except RendererError as exc:
+        log.add(f"manifest: {exc}; answers not checked")
+        return None
+    if not elements_usable or not _is_positive_int(manifest.order):
+        # Already reported by _check_manifest; the answer check just cannot run.
+        return None
+    return renderer
 
 
 def verify_against_registry(path: Path) -> VerifyReport:

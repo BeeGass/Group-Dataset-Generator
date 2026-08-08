@@ -282,6 +282,12 @@ def test_verify_file_follows_the_manifest_not_the_real_group(tmp_path):
 
 
 def test_corrupted_target_is_detected(tmp_path):
+    """A tampered target now fails twice: recomputation and the answer check.
+
+    The record's answer still renders the original target, so the two failures
+    corroborate each other - the recomputed product disagrees with the claimed
+    target, and the answer names an element other than the claimed target.
+    """
     path = _write(tmp_path)
     records = _lines(path)
     records[1]["target"] = (records[1]["target"] + 1) % records[0]["order"]
@@ -290,9 +296,11 @@ def test_corrupted_target_is_detected(tmp_path):
     report = verify_file(path)
     assert report.checked == 20
     assert report.passed == 19
-    assert report.failed == 1
+    assert report.failed == 2
     assert report.ok is False
-    assert report.failures[0].startswith("s5/len4/0000")
+    assert all(message.startswith("s5/len4/0000") for message in report.failures)
+    assert any("recomputed" in message for message in report.failures)
+    assert any("answer" in message for message in report.failures)
 
 
 def test_a_swapped_element_permutation_is_detected(tmp_path):
@@ -575,8 +583,12 @@ def test_failure_messages_are_capped_but_the_count_is_not(tmp_path):
     report = verify_file(path)
     assert report.checked == 20
     assert report.passed == 0
-    assert report.failed == 20
+    # At least one failure per corrupt record; tampered targets that remain
+    # valid manifest indices also fail the answer check, so the count can
+    # exceed the record count. The cap applies to messages, never the count.
+    assert report.failed >= 19
     assert len(report.failures) == 10
+    assert report.failed > len(report.failures)
 
 
 def test_a_non_utf8_file_raises_task_file_error(tmp_path):
@@ -656,7 +668,9 @@ def test_verify_against_registry_still_reports_content_failures(tmp_path):
     _rewrite(path, records)
 
     report = verify_against_registry(path)
-    assert report.failed == 1
+    # Two failures for the one tampered record: recomputation and the answer
+    # check both catch it.
+    assert report.failed == 2
     assert report.ok is False
 
 
@@ -683,9 +697,20 @@ def test_verify_against_registry_rejects_relabelled_elements(tmp_path):
         for index, perm in manifest["elements"].items()
     }
     manifest["elements"] = relabelled
+    # A complete forgery must also re-render every answer against the
+    # relabelled elements: since the answer check landed, stale answers alone
+    # already fail plain verify_file, so this test conjugates them too - which
+    # makes the point sharper, because only --against-registry catches a file
+    # this thoroughly self-consistent.
+    from gdg.bench.render.cycle import perm_to_cycles
+
+    for record in records[1:]:
+        record["answer"] = perm_to_cycles(relabelled[str(record["target"])])
     _rewrite(path, records)
 
-    assert verify_file(path).ok is True, "conjugation must keep the file self-consistent"
+    assert verify_file(path).ok is True, (
+        "a fully conjugated file (elements and answers) must stay self-consistent"
+    )
     with pytest.raises(TaskFileError, match="do not match the registry table"):
         verify_against_registry(path)
 
@@ -726,3 +751,62 @@ def test_verify_against_registry_reads_the_file_exactly_once(tmp_path):
     assert reads == ["read_text"], (
         f"verify_against_registry touched the file more than once: {reads}"
     )
+
+
+# --------------------------------------------------------------------------
+# Answer coherence (the check that closes the "answer validation is unowned"
+# follow-up: the verifier owns it)
+# --------------------------------------------------------------------------
+
+
+def test_a_garbled_answer_is_detected(tmp_path):
+    """An answer that parses to nothing fails its record."""
+    path = _write(tmp_path, lengths=(4,), n=3)
+    records = _lines(path)
+    records[2]["answer"] = "definitely not cycle notation"
+    _rewrite(path, records)
+
+    report = verify_file(path)
+    assert report.checked == 3
+    assert report.passed == 2
+    assert report.failed == 1
+    assert "does not parse" in report.failures[0]
+
+
+def test_an_answer_naming_the_wrong_element_is_detected(tmp_path):
+    """An answer that is valid notation for some OTHER element fails.
+
+    This is the dangerous case: a scored run would compare model output
+    against an answer string that contradicts the target index, so every
+    score drawn from the record would be wrong while the file still looked
+    internally plausible.
+    """
+    from gdg.bench.render.cycle import perm_to_cycles
+
+    path = _write(tmp_path, lengths=(4,), n=3)
+    records = _lines(path)
+    manifest = records[0]
+    target = records[1]["target"]
+    other = next(index for index in manifest["elements"] if int(index) != target)
+    records[1]["answer"] = perm_to_cycles(manifest["elements"][other])
+    _rewrite(path, records)
+
+    report = verify_file(path)
+    assert report.passed == 2
+    assert report.failed == 1
+    assert "names element" in report.failures[0]
+    assert f"target is {target}" in report.failures[0]
+
+
+def test_an_unknown_renderer_fails_the_file_but_targets_are_still_checked(tmp_path):
+    """Answers cannot be checked without the renderer; say so and carry on."""
+    path = _write(tmp_path, lengths=(4,), n=3)
+    _patch_manifest(path, renderer="not-a-renderer")
+
+    report = verify_file(path)
+    assert report.checked == 3
+    assert report.passed == 3, "target recomputation is independent of the renderer"
+    assert report.failed == 1
+    assert report.ok is False
+    assert "not-a-renderer" in report.failures[0]
+    assert "answers not checked" in report.failures[0]

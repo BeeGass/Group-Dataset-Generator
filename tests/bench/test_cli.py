@@ -294,7 +294,11 @@ def test_generate_deduplicates_repeated_lengths(tmp_path: Path) -> None:
     ``generate_tasks`` derives a task id from ``(group, length, position)`` and
     rejects a repeated length for that reason, so without this normalisation
     ``--lengths 4,4`` would be a usage error rather than the obvious request it
-    reads as.
+    reads as. The boundary matters doubly because ``main`` catches only
+    ``GdgError`` and ``OSError``: the library's ``ValueError`` (pinned in
+    test_generate.py) would reach the user as a traceback if the CLI ever
+    stopped normalising. A twin of this test previously sat in
+    test_export_hf.py; this is the canonical home.
     """
     repeated, once = tmp_path / "repeated.jsonl", tmp_path / "once.jsonl"
     assert _generate(repeated, "--lengths", "4,4,8,4") == 0
@@ -437,7 +441,9 @@ def test_verify_reports_failure_with_exit_1(
 
     assert main(["verify", str(out)]) == 1
     captured = capsys.readouterr()
-    assert "failed 1" in captured.out
+    # Two failures for the one re-pointed record: the recomputation mismatch
+    # and the answer check, which still names the original target.
+    assert "failed 2" in captured.out
     assert record["id"] in captured.err
 
 
