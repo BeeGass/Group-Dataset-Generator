@@ -25,6 +25,7 @@ that matter are the ones a second writer can get wrong on its own:
 
 from __future__ import annotations
 
+import hashlib
 import json
 from importlib.metadata import version
 from pathlib import Path
@@ -36,9 +37,9 @@ from datasets import DatasetDict, Features, Value, load_from_disk
 from gdg.bench import TASK_SCHEMA, registry
 from gdg.bench.compose import compose_sequence
 from gdg.bench.errors import GroupNotClosedError
-from gdg.bench.export_hf import export_group
+from gdg.bench.export_hf import _build_split, export_group
 from gdg.bench.generate import generate_tasks
-from gdg.bench.groups import build_elements
+from gdg.bench.groups import build_elements, element_index_map
 from gdg.bench.registry import GroupSpec
 from gdg.bench.sampling import item_rng
 from gdg.cli import _build_parser, main
@@ -770,3 +771,30 @@ def test_the_cli_normalises_the_repeated_length_the_library_rejects(tmp_path: Pa
     argv = ["generate", "--group", "s3", "--lengths", "4,4,8", "--n", "1", "--out", str(out)]
     assert main(argv) == 0
     assert out.exists()
+
+
+# ---------------------------------------------------------------------------
+# Golden first row: the exported corpus's exact content is the contract
+# ---------------------------------------------------------------------------
+
+
+def test_export_first_row_matches_pinned_values() -> None:
+    """Pin one row end to end: item_seed -> PCG64 -> length -> ids -> target.
+
+    The property tests above all survive a change of the seed-derivation hash
+    (proven by mutation in the 2026-08 audit), because they re-derive through
+    item_rng themselves. This literal does not: it is what row 0 of a c5 train
+    export at seed 0 contained when the derivation was pinned. A failure means
+    a regenerated corpus no longer matches an already-published one. Do not
+    update the numbers - revert the change to the derivation or sampling.
+    """
+    spec = registry.get("c5")
+    elements = build_elements(spec)
+    columns = _build_split(spec, elements, element_index_map(elements), "train", 1, 0)
+
+    assert columns["sequence_length"][0] == 98
+    assert columns["target"][0] == "0"
+    ids = columns["input_sequence"][0].split()
+    assert ids[:10] == ["4", "0", "0", "3", "3", "4", "4", "2", "3", "2"]
+    digest = hashlib.sha256(columns["input_sequence"][0].encode()).hexdigest()
+    assert digest == "aa6ca59eeb350ced2b0add97aabe254a57158c88faf3f45e841613230a9c0c0e"
