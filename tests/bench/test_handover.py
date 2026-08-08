@@ -63,12 +63,16 @@ def test_scripts_dry_run_by_default(name: str) -> None:
     assert "DRY RUN" in result.stdout
 
 
-def test_dedupe_dry_run_states_the_unmet_precondition() -> None:
-    """The warning has to be in the *output*, not just a header comment.
+def test_dedupe_dry_run_states_the_precondition() -> None:
+    """The precondition has to be in the *output*, not just a header comment.
 
     A header comment is read by whoever edits the script; the dry-run text is
     read by whoever is about to type ``--confirm``. Those are different people
-    at different moments, and only the second one can still stop.
+    at different moments, and only the second one can still stop. The v2
+    upload satisfied the precondition (its metadata carries
+    ``complexity_class``), so the text now instructs verification rather than
+    declaring the precondition unmet - and must still warn that v1 metadata
+    lacks the field.
     """
     result = subprocess.run(
         [str(PACK / "dedupe_tc0_nc1.sh")], capture_output=True, text=True, timeout=30, check=False
@@ -76,9 +80,11 @@ def test_dedupe_dry_run_states_the_unmet_precondition() -> None:
     assert result.returncode == 0, result.stderr
     out = " ".join(result.stdout.split())
     assert "complexity_class" in out
-    assert "PRECONDITION NOT MET" in out
+    assert "PRECONDITION" in out
+    assert "Verify before confirming" in out
+    assert "878908af" in out, "must say which revision lacks the field"
     # It must precede the byte counts, not trail them as a footnote.
-    assert out.index("PRECONDITION NOT MET") < out.index("16.99 GB")
+    assert out.index("PRECONDITION") < out.index("16.99 GB")
 
 
 @pytest.mark.parametrize("name", SCRIPTS)

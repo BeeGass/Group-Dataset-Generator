@@ -6,11 +6,11 @@
 #
 # BREAKING: load_dataset(..., data_dir="TC0/c10") stops working. Give notice.
 #
-# PRECONDITION: the published metadata.json files do not yet carry a
-# complexity_class field, so deleting these trees currently leaves no
-# machine-readable way to filter by complexity class. This is restated in the
-# dry-run output, because that is what someone actually reads before typing
-# --confirm. See README.md in this directory.
+# PRECONDITION: every published metadata.json must carry complexity_class
+# before deletion, since afterwards that field is the only machine-readable
+# record of a group's class. The v2 upload satisfies this; v1 (878908af) does
+# not. This is restated in the dry-run output, because that is what someone
+# actually reads before typing --confirm. See README.md in this directory.
 set -euo pipefail
 
 REPO="BeeGass/Group-Theory-Collection"
@@ -28,25 +28,17 @@ if [[ "$CONFIRM" -ne 1 ]]; then
   cat <<'EOF'
 DRY RUN. Nothing has been changed.
 
-  ##################################################################
-  ##  PRECONDITION NOT MET - do not run this with --confirm yet.  ##
-  ##################################################################
+PRECONDITION: every published metadata.json must carry a complexity_class
+field before the TC0/ and NC1/ trees are deleted, because after deletion that
+field is the only machine-readable record of a group's class. The v2 upload
+(2026-08) satisfies this: v2 metadata carries complexity_class, solvable and
+provenance fields. Verify before confirming, e.g.:
 
-The published metadata.json files do NOT carry a complexity_class field. They
-ship group_degree, group_order, group_parameters, group_type, min_seq_length,
-max_seq_length, num_train_samples, num_test_samples and permutation_map, and
-nothing else.
+  hf download BeeGass/Group-Theory-Collection data/c10/metadata.json \
+      --repo-type dataset && grep -o '"complexity_class":"[^"]*"' <the file>
 
-Today the TC0/ and NC1/ prefixes are the only thing in the data that records
-which complexity class a group belongs to. Deleting them therefore removes the
-ability to filter the dataset by complexity class, with nothing in the data
-replacing it.
-
-Run this only after the dataset has been regenerated and re-uploaded with
-complexity_class in each metadata.json - or after you have decided, knowingly,
-that consumers may take the class mapping out of band from the generator repo
-(gdg.bench.registry) or from the card's Group Inventory tables. See README.md
-in this directory. Give downstream users notice either way.
+v1 (revision 878908af) does NOT carry the field; do not run this against a
+repo still holding v1 metadata.
 
 ------------------------------------------------------------------
 
