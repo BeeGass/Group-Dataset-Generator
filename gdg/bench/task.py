@@ -1,0 +1,152 @@
+"""JSONL task file format.
+
+Line 1 is the manifest; every subsequent line is one task. ``Manifest`` and
+``Task`` mirror those JSON objects field for field, so the on-disk format is the
+interface and there is no separate in-memory schema to drift from it.
+
+The manifest carries exactly the element indices referenced anywhere in the
+file, so a task is checkable without any out-of-band lookup table.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterable, Iterator, Mapping
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+
+from gdg.bench import TASK_SCHEMA
+from gdg.bench.errors import TaskFileError
+
+__all__ = ["Manifest", "Task", "read_tasks", "write_tasks"]
+
+
+@dataclass(frozen=True)
+class Task:
+    """One composition problem."""
+
+    id: str
+    length: int
+    input: tuple[int, ...]
+    target: int
+    prompt: str
+    answer: str
+    prompt_chars: int
+
+
+@dataclass(frozen=True)
+class Manifest:
+    """File-level header describing how the tasks were produced."""
+
+    schema: str
+    group: str
+    family: str
+    params: Mapping[str, int]
+    degree: int
+    order: int
+    solvable: bool
+    complexity_class: str
+    seed: int
+    gdg_version: str
+    renderer: str
+    lengths: tuple[int, ...]
+    n: int
+    table_sha256: str
+    elements: Mapping[int, tuple[int, ...]]
+
+
+def write_tasks(path: Path, manifest: Manifest, tasks: Iterable[Task]) -> None:
+    """Write a manifest and its tasks as JSONL.
+
+    Args:
+        path: Destination file. Parent directories are created.
+        manifest: File-level header, written as line 1.
+        tasks: Tasks to write, consumed lazily.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    header = asdict(manifest)
+    header["lengths"] = list(manifest.lengths)
+    header["elements"] = {
+        str(index): list(perm) for index, perm in sorted(manifest.elements.items())
+    }
+    with path.open("w", encoding="utf-8") as handle:
+        handle.write(json.dumps(header, separators=(",", ":")) + "\n")
+        for task in tasks:
+            record = asdict(task)
+            record["input"] = list(task.input)
+            handle.write(json.dumps(record, separators=(",", ":")) + "\n")
+
+
+def _parse_manifest(raw: str, path: Path) -> Manifest:
+    try:
+        data: dict[str, Any] = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise TaskFileError(f"{path}: manifest line is not valid JSON: {exc}") from exc
+    schema = data.get("schema")
+    if schema != TASK_SCHEMA:
+        raise TaskFileError(f"{path}: unsupported schema {schema!r}, expected {TASK_SCHEMA!r}")
+    try:
+        return Manifest(
+            schema=data["schema"],
+            group=data["group"],
+            family=data["family"],
+            params=data["params"],
+            degree=data["degree"],
+            order=data["order"],
+            solvable=data["solvable"],
+            complexity_class=data["complexity_class"],
+            seed=data["seed"],
+            gdg_version=data["gdg_version"],
+            renderer=data["renderer"],
+            lengths=tuple(data["lengths"]),
+            n=data["n"],
+            table_sha256=data["table_sha256"],
+            elements={int(key): tuple(value) for key, value in data["elements"].items()},
+        )
+    except KeyError as exc:
+        raise TaskFileError(f"{path}: manifest is missing field {exc}") from exc
+
+
+def _iter_tasks(path: Path) -> Iterator[Task]:
+    with path.open(encoding="utf-8") as handle:
+        handle.readline()  # manifest, already parsed
+        for number, line in enumerate(handle, start=2):
+            if not line.strip():
+                continue
+            try:
+                data = json.loads(line)
+                yield Task(
+                    id=data["id"],
+                    length=data["length"],
+                    input=tuple(data["input"]),
+                    target=data["target"],
+                    prompt=data["prompt"],
+                    answer=data["answer"],
+                    prompt_chars=data["prompt_chars"],
+                )
+            except (json.JSONDecodeError, KeyError) as exc:
+                raise TaskFileError(f"{path}: line {number} is malformed: {exc}") from exc
+
+
+def read_tasks(path: Path) -> tuple[Manifest, Iterator[Task]]:
+    """Read a task file, streaming the tasks.
+
+    Args:
+        path: Task file to read.
+
+    Returns:
+        The manifest and a lazy iterator over tasks.
+
+    Raises:
+        TaskFileError: If the file is empty, malformed, or uses an unsupported
+            schema.
+    """
+    try:
+        with path.open(encoding="utf-8") as handle:
+            first = handle.readline()
+    except OSError as exc:
+        raise TaskFileError(f"{path}: cannot read: {exc}") from exc
+    if not first.strip():
+        raise TaskFileError(f"{path}: file is empty")
+    return _parse_manifest(first, path), _iter_tasks(path)
