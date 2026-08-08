@@ -549,7 +549,7 @@ every concrete override a Liskov violation. Structural typing lets each family
 declare a strongly typed constructor with no inheritance and no `Any`.
 """
 
-from typing import Protocol, runtime_checkable
+from typing import Protocol, TypeVar, runtime_checkable
 
 import numpy as np
 
@@ -2322,20 +2322,38 @@ class Renderer(Protocol):
 _REGISTRY: dict[str, Renderer] = {}
 
 
-def register_renderer(name: str) -> Callable[[type], type]:
+RendererT = TypeVar("RendererT", bound=Renderer)
+
+
+def register_renderer(name: str) -> Callable[[type[RendererT]], type[RendererT]]:
     """Register a renderer class under ``name``.
+
+    A TypeVar bound to the Protocol rather than a bare ``type`` with
+    ``# type: ignore``: this way a class missing ``name`` is rejected at check
+    time instead of being silently patched by the decorator.
 
     Args:
         name: Public renderer name used by ``--renderer``.
 
     Returns:
-        A class decorator that instantiates and registers the class.
+        A class decorator that registers the class and returns it unchanged.
+
+    Raises:
+        RendererError: If the class's own ``name`` disagrees with ``name``. A
+            sweep manifest records ``renderer.name``, so a disagreement would
+            mislabel every task file produced - the likely shape being a
+            copy-pasted renderer whose decorator argument was updated but whose
+            class attribute was not.
     """
 
-    def decorate(cls: type) -> type:
+    def decorate(cls: type[RendererT]) -> type[RendererT]:
         instance = cls()
-        instance.name = name  # type: ignore[attr-defined]
-        _REGISTRY[name] = instance  # type: ignore[assignment]
+        if instance.name != name:
+            raise RendererError(
+                f"renderer {cls.__name__} is registered as {name!r} but names "
+                f"itself {instance.name!r}"
+            )
+        _REGISTRY[name] = instance
         return cls
 
     return decorate
@@ -2462,6 +2480,8 @@ machinery."
 **Context:** This is the default LLM-facing renderer. Cycle notation is not unique, so `parse_answer` must resolve any valid spelling to the same index. Products of non-disjoint cycles are parsed under the section 3 convention (rightmost cycle acts on the point first); for the disjoint cycles this renderer emits, the order is immaterial.
 
 **Note:** `gdg/bench/render/cycle.py` does not exist yet — Task 7 deliberately left it out rather than stubbing it. Create it fresh here.
+
+**Do not add a module-scope renderer import to `tests/bench/test_render_registry.py`.** Importing a renderer class at module scope registers it as an import side effect, which makes the lazy-registration tests pass even if `_load_builtin_renderers` is gutted. Task 8 hit exactly that and fixed it; the module docstring records the constraint.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -2734,6 +2754,8 @@ non-uniqueness of cycle notation does not affect scoring."
 - Produces: renderer registered as `"inline"`
 
 **Context:** Fixed-width alternative to cycle notation: every element renders as exactly `degree` integers, so token count is a clean linear function of sequence length. Useful as a control when the cycle renderer's variable width confounds a length sweep.
+
+**Do not add a module-scope renderer import to `tests/bench/test_render_registry.py`.** Importing a renderer class at module scope registers it as an import side effect, which makes the lazy-registration tests pass even if `_load_builtin_renderers` is gutted. Task 8 hit exactly that and fixed it; the module docstring records the constraint.
 
 - [ ] **Step 1: Write the failing test**
 
