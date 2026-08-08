@@ -4910,25 +4910,27 @@ seconds rather than minutes.
 Record in your report the before and after counts of tests selected by the
 not-network expression, so the change is auditable.
 
-- [ ] **Step 2: Fix the version skew that corrupts every manifest**
+- [ ] **Step 2: Close the remaining hole in the version single-source guard**
 
-`pyproject.toml` declares `version = "0.1.0"` while `gdg/__init__.py` declares
-`__version__ = "0.2.0"`. `gdg/bench/generate.py`'s `_version()` reads distribution
-metadata, so **every task file ever generated records `"gdg_version": "0.1.0"`** —
-the wrong version, silently, in the provenance field whose entire purpose is
-telling a consumer which package produced the file.
+The version skew this step originally described is **already fixed**, and fixed
+more strongly than planned: `gdg/__init__.py` now derives `__version__` from
+`importlib.metadata` rather than carrying a literal, so `pyproject.toml` is the
+only source. Three tests guard it, and the mutation table justifies each — a
+reintroduced literal that happens to *match* the current release is caught only
+by an AST check asserting no literal exists at all.
 
-Set `version = "0.2.0"` in `pyproject.toml` so the two agree, run `uv sync`, then
-confirm a freshly generated manifest records `0.2.0`:
+One hole remains, found in review. That AST check parses only `gdg/__init__.py`.
+`gdg/bench/generate.py`'s `_version()` carries its own duplicated `try/except`
+and `"0.0.0+unknown"` fallback, so a literal reintroduced **there** that matches
+the release would go uncaught; only a drifted one is detected.
 
-```bash
-.venv/bin/gdg generate --group s5 --lengths 4 --n 2 --seed 0 --out /tmp/v.jsonl
-head -c 400 /tmp/v.jsonl
-```
+Extend the AST check to cover `gdg/bench/generate.py` as well, or better, remove
+the duplication by having `_version()` import `__version__` from `gdg` rather
+than re-deriving it. Prefer the second: it restores the single-source property
+instead of adding a second guard over a second copy.
 
-Add a test asserting `gdg.__version__` equals the installed distribution version,
-so the two cannot drift apart again. That test is the point of this step — the
-bump alone fixes today's value while leaving the next skew undetectable.
+Verify by mutation that reintroducing a matching literal in **either** file now
+fails, using `PYTHONDONTWRITEBYTECODE=1` with `__pycache__` purged.
 
 - [ ] **Step 3: Close the structure-tree hole in both directions**
 
