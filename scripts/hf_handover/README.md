@@ -55,8 +55,10 @@ not the 58/36 its headings claimed.
    `group_parameters`, `group_type`, `min_seq_length`, `max_seq_length`,
    `num_train_samples`, `num_test_samples` and `permutation_map`, and nothing
    else. Until the dataset is regenerated and re-uploaded with that field, the
-   only in-repo way to tell a group's class apart is the `TC0/`/`NC1/` prefix
-   this script deletes.
+   `TC0/`/`NC1/` prefix this script deletes is the only thing *in the data* that
+   records a group's class. The card's Group Inventory tables still enumerate
+   membership, but as prose a consumer would have to transcribe by hand, so
+   deleting the trees leaves no machine-readable route.
 
    So run step 3 only when one of these holds:
 

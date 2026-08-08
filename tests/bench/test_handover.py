@@ -60,6 +60,24 @@ def test_scripts_dry_run_by_default(name: str) -> None:
     assert "DRY RUN" in result.stdout
 
 
+def test_dedupe_dry_run_states_the_unmet_precondition() -> None:
+    """The warning has to be in the *output*, not just a header comment.
+
+    A header comment is read by whoever edits the script; the dry-run text is
+    read by whoever is about to type ``--confirm``. Those are different people
+    at different moments, and only the second one can still stop.
+    """
+    result = subprocess.run(
+        [str(PACK / "dedupe_tc0_nc1.sh")], capture_output=True, text=True, timeout=30, check=False
+    )
+    assert result.returncode == 0, result.stderr
+    out = " ".join(result.stdout.split())
+    assert "complexity_class" in out
+    assert "PRECONDITION NOT MET" in out
+    # It must precede the byte counts, not trail them as a footnote.
+    assert out.index("PRECONDITION NOT MET") < out.index("16.99 GB")
+
+
 @pytest.mark.parametrize("name", SCRIPTS)
 def test_scripts_gate_every_hub_call_behind_the_guard(name: str) -> None:
     """Every ``hf`` invocation must sit after the confirmation guard.
@@ -109,6 +127,20 @@ def test_card_carries_the_psl_erratum() -> None:
         assert config in text, config
     # The operative instruction, not just the observation.
     assert "exclude these four" in text.lower()
+
+
+def test_card_flags_the_trees_the_pack_later_deletes() -> None:
+    """The pack uploads this card before deleting ``TC0/`` and ``NC1/``.
+
+    So the card must be correct at both points in that sequence: it still
+    documents the trees (they exist when the card lands) but warns that they
+    are going away, rather than silently outliving them.
+    """
+    text = _unwrapped(PACK / "dataset_card.md")
+    assert "TC0/" in text and "NC1/" in text, "still present, so still documented"
+    assert "slated for removal" in text.lower()
+    # The concrete consequence, next to the call that breaks.
+    assert 'data_dir="TC0/...") stop working' in text or "stop working" in text
 
 
 def test_card_preserves_the_yaml_front_matter() -> None:

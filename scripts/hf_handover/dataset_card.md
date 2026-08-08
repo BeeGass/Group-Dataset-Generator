@@ -1840,6 +1840,17 @@ Contains 72 solvable groups that can theoretically be computed by constant-depth
 ### 3. NC¹ Complexity Class (NC1/)
 Contains 22 non-solvable groups requiring logarithmic-depth circuits for computation. These groups represent problems that are provably beyond the computational capacity of TC⁰ models.
 
+> **The `TC0/` and `NC1/` trees are slated for removal.** They duplicate
+> `data/` exactly — 16.99 GB of byte-identical copies of paths already under
+> `data/` — and are present and usable today, but should not be built on.
+> When they are removed, `load_dataset(..., data_dir="TC0/...")` and
+> `data_dir="NC1/..."` stop working. `load_dataset(name=...)` and
+> `data_dir="data/..."` are unaffected, because the `configs:` block only
+> ever references `data/`. Class membership is enumerated in the Group
+> Inventory tables below, and will additionally be carried as a
+> `complexity_class` field in each `metadata.json` once the dataset is
+> regenerated; this revision does not carry that field yet.
+
 ## Decoding element indices
 
 `input_sequence` and `target` are indices into the group's permutation table.
@@ -1886,6 +1897,9 @@ m11_data = load_dataset("BeeGass/Group-Theory-Collection", name="m11")
 
 # Alternative: Load from data directories
 s5_data = load_dataset("BeeGass/Group-Theory-Collection", data_dir="data/s5")
+
+# The TC0/ and NC1/ trees below are slated for removal - see the note under
+# "Dataset Structure". name=... and data_dir="data/..." are the durable routes.
 tc0_cyclic = load_dataset("BeeGass/Group-Theory-Collection", data_dir="TC0/c10")
 nc1_symmetric = load_dataset("BeeGass/Group-Theory-Collection", data_dir="NC1/s7")
 

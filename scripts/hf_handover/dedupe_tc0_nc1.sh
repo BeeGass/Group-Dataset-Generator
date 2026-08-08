@@ -7,9 +7,10 @@
 # BREAKING: load_dataset(..., data_dir="TC0/c10") stops working. Give notice.
 #
 # PRECONDITION: the published metadata.json files do not yet carry a
-# complexity_class field, so deleting these trees currently leaves no in-repo
-# way to filter by complexity class. See README.md in this directory before
-# running with --confirm.
+# complexity_class field, so deleting these trees currently leaves no
+# machine-readable way to filter by complexity class. This is restated in the
+# dry-run output, because that is what someone actually reads before typing
+# --confirm. See README.md in this directory.
 set -euo pipefail
 
 REPO="BeeGass/Group-Theory-Collection"
@@ -25,7 +26,31 @@ done
 
 if [[ "$CONFIRM" -ne 1 ]]; then
   cat <<'EOF'
-DRY RUN. This would delete, from BeeGass/Group-Theory-Collection:
+DRY RUN. Nothing has been changed.
+
+  ##################################################################
+  ##  PRECONDITION NOT MET - do not run this with --confirm yet.  ##
+  ##################################################################
+
+The published metadata.json files do NOT carry a complexity_class field. They
+ship group_degree, group_order, group_parameters, group_type, min_seq_length,
+max_seq_length, num_train_samples, num_test_samples and permutation_map, and
+nothing else.
+
+Today the TC0/ and NC1/ prefixes are the only thing in the data that records
+which complexity class a group belongs to. Deleting them therefore removes the
+ability to filter the dataset by complexity class, with nothing in the data
+replacing it.
+
+Run this only after the dataset has been regenerated and re-uploaded with
+complexity_class in each metadata.json - or after you have decided, knowingly,
+that consumers may take the class mapping out of band from the generator repo
+(gdg.bench.registry) or from the card's Group Inventory tables. See README.md
+in this directory. Give downstream users notice either way.
+
+------------------------------------------------------------------
+
+This would delete, from BeeGass/Group-Theory-Collection:
 
   TC0/   576 files
   NC1/   176 files
