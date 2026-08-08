@@ -7,6 +7,10 @@ hardcoded expectation: the composition convention is verified against
 A substring check like ``"72" in text`` would pass on any document containing
 the digits 72 anywhere, so the checks below extract the specific claim and
 compare it against the code.
+
+Every claim that appears in more than one document is parametrized over all of
+them. A guard covering only ``README.md`` lets the published dataset card say
+the opposite of the source of truth, which is how this project got here.
 """
 
 from __future__ import annotations
@@ -25,6 +29,8 @@ README = REPO_ROOT / "README.md"
 HF_README = REPO_ROOT / "docs" / "HF_README.md"
 ARCHITECTURE = REPO_ROOT / "docs" / "ARCHITECTURE.md"
 
+# Documents stating the convention in full, the class counts, and the v1
+# erratum: the repo README and the published dataset card.
 DOCS = [README, HF_README]
 ALL_DOCS = [README, HF_README, ARCHITECTURE]
 
@@ -38,6 +44,11 @@ def _despace(text: str) -> str:
     return re.sub(r"\s+", "", text)
 
 
+def _collapse(text: str) -> str:
+    """Collapse runs of whitespace to a single space, including line breaks."""
+    return re.sub(r"\s+", " ", text)
+
+
 def _normalize_math(text: str) -> str:
     r"""Render LaTeX thin spaces and delimiters as plain text.
 
@@ -47,10 +58,23 @@ def _normalize_math(text: str) -> str:
     return text.replace(r"\,", " ").replace("$", "")
 
 
+def _plain(text: str) -> str:
+    """Strip the notation differences between the documents.
+
+    ``$A_5$`` and ``A5`` are the same claim, as are ``p_1`` and ``p₁``.
+    """
+    subscripts = str.maketrans("₀₁₂₃₄₅₆₇₈₉ₙ", "0123456789n")
+    return _normalize_math(text).translate(subscripts).replace("_", "").replace("\\", "")
+
+
 # ---------------------------------------------------------------------------
 # Composition convention
 # ---------------------------------------------------------------------------
 
+CORRECT_GLOSS = "last element listed acts on the point first"
+
+# Secondary guard only. A blocklist cannot catch a wrong formula spelled a new
+# way, so the positive checks below are what actually pin the convention.
 REVERSED_CLAIMS = [
     r"p_3 \circ p_2 \circ p_1",
     "p₃ ∘ p₂ ∘ p₁",
@@ -70,24 +94,95 @@ def test_no_reversed_composition_claim(path: Path) -> None:
         assert phrase not in text, f"{_doc_id(path)} still contains the reversed claim: {phrase}"
 
 
-@pytest.mark.parametrize("path", DOCS, ids=_doc_id)
+@pytest.mark.parametrize("path", ALL_DOCS, ids=_doc_id)
 def test_states_the_correct_convention(path: Path) -> None:
-    text = path.read_text().lower()
-    assert "last element listed acts on the point first" in text, (
+    text = _collapse(path.read_text()).lower()
+    assert CORRECT_GLOSS in text, (
         f"{_doc_id(path)} does not state which end of the sequence acts first"
     )
 
 
-def test_documented_convention_is_the_one_the_code_implements() -> None:
-    """The docs claim the last element acts first. Confirm that is still true.
+def _index_tokens(segment: str) -> list[str]:
+    """Return the subscripts of the ``p`` symbols in the order they are written."""
+    return re.findall(r"\bp(\d+|n)\b", _plain(segment))
 
-    If ``compose_sequence`` ever flips, this fails alongside the doc tests
-    rather than leaving the documentation quietly wrong again.
+
+def _formula_segment(text: str) -> str:
+    """The composition chain, e.g. ``p_1 \\circ p_2 \\circ \\cdots \\circ p_n``."""
+    for line in text.splitlines():
+        if "∘" in line or "\\circ" in line:
+            return line.split(",")[0]
+    raise AssertionError("no composition formula found")
+
+
+def _operational_segment(text: str) -> str:
+    """The operational reading, e.g. ``result(x) = p_1(p_2(...p_n(x)...))``.
+
+    Tolerates ``\\text{result}(x)`` as well as a bare ``result(x)``.
     """
-    a = np.array([1, 2, 0])
-    b = np.array([1, 0, 2])
-    # result(x) = a(b(x)): b(0) = 1, then a(1) = 2.
-    assert compose_sequence([a, b], 3).tolist()[0] == 2
+    flat = _plain(_collapse(text))
+    match = re.search(r"result\}?\s*\(x\)", flat)
+    assert match is not None, "no operational reading found"
+    segment = flat[match.start() :]
+    for terminator in (", ", "`", "**"):
+        cut = segment.find(terminator, 1)
+        if cut > 0:
+            segment = segment[:cut]
+    return segment
+
+
+def _last_acts_first(perms: list[np.ndarray], degree: int) -> bool:
+    """True when ``compose_sequence`` applies the final element to the point first."""
+    result = compose_sequence(perms, degree)
+    first, second, third = perms
+    forward = first[second[third[0]]]
+    backward = third[second[first[0]]]
+    assert forward != backward, "the probe permutations do not distinguish the two orders"
+    return bool(result[0] == forward)
+
+
+def _probe_permutations() -> list[np.ndarray]:
+    rng = np.random.default_rng(11)
+    return [rng.permutation(5) for _ in range(3)]
+
+
+@pytest.mark.parametrize("path", DOCS, ids=_doc_id)
+def test_stated_formula_orders_the_factors_the_way_the_code_composes(path: Path) -> None:
+    """The written chain must start at p_1, matching what the code computes.
+
+    A blocklist of wrong spellings misses any new one; this reads the indices
+    off the page in written order and requires them to ascend.
+    """
+    assert _last_acts_first(_probe_permutations(), 5), (
+        "compose_sequence no longer applies the last element first"
+    )
+
+    tokens = _index_tokens(_formula_segment(path.read_text()))
+    assert len(tokens) >= 3, f"{_doc_id(path)} formula lists only {tokens}"
+    assert tokens[0] == "1", f"{_doc_id(path)} formula does not start at p_1: {tokens}"
+    assert tokens[-1] in {"n", str(len(tokens))}, (
+        f"{_doc_id(path)} formula does not end at the last factor: {tokens}"
+    )
+    numeric = [int(token) for token in tokens if token.isdigit()]
+    assert numeric == sorted(numeric), (
+        f"{_doc_id(path)} writes the factors in descending order {tokens}, which is the "
+        "reversed convention"
+    )
+
+
+@pytest.mark.parametrize("path", ALL_DOCS, ids=_doc_id)
+def test_operational_reading_nests_the_last_element_innermost(path: Path) -> None:
+    """result(x) = p_1(p_2(...p_n(x)...)): the innermost factor is the last one."""
+    assert _last_acts_first(_probe_permutations(), 5), (
+        "compose_sequence no longer applies the last element first"
+    )
+
+    tokens = _index_tokens(_operational_segment(path.read_text()))
+    assert len(tokens) >= 3, f"{_doc_id(path)} operational reading lists only {tokens}"
+    assert tokens[0] == "1", f"{_doc_id(path)} applies p_{tokens[0]} outermost, expected p_1"
+    assert tokens[-1] in {"n", str(len(tokens))}, (
+        f"{_doc_id(path)} does not nest the final element innermost: {tokens}"
+    )
 
 
 def _cycle_notation(perm: list[int]) -> str:
@@ -116,15 +211,16 @@ def _worked_example_row(text: str, key: str) -> str:
         for line in text.splitlines()
         if wanted in _despace(line) and line.lstrip().startswith(("|", "-", "*"))
     ]
-    assert matches, f"README documents no worked-example entry for {key}"
+    assert matches, f"the document has no worked-example entry for {key}"
     return matches[0]
 
 
-def test_readme_worked_example_agrees_with_the_implementation() -> None:
+@pytest.mark.parametrize("path", DOCS, ids=_doc_id)
+def test_worked_example_agrees_with_the_implementation(path: Path) -> None:
     """The S_3 example must state what the code actually computes.
 
     a = [1,2,0] = (0 1 2) and b = [1,0,2] = (0 1). The two orders differ, so
-    the example distinguishes this convention from its reverse; a README that
+    the example distinguishes this convention from its reverse; a document that
     swapped the two results would fail here.
     """
     a = np.array([1, 2, 0])
@@ -137,18 +233,18 @@ def test_readme_worked_example_agrees_with_the_implementation() -> None:
         "the example no longer distinguishes the orders"
     )
 
-    text = _normalize_math(README.read_text())
+    text = _normalize_math(path.read_text())
     for key, perm in expected.items():
         row = _despace(_worked_example_row(text, key))
         array = "[" + ",".join(str(v) for v in perm) + "]"
-        assert array in row, f"README row for {key} does not state {array}: {row}"
+        assert array in row, f"{_doc_id(path)} row for {key} does not state {array}: {row}"
         assert _cycle_notation(perm) in row, (
-            f"README row for {key} does not state {_cycle_notation(perm)}: {row}"
+            f"{_doc_id(path)} row for {key} does not state {_cycle_notation(perm)}: {row}"
         )
 
     despaced = _despace(text)
-    assert "a=[1,2,0]=(012)" in despaced, "README does not define a as [1,2,0] = (0 1 2)"
-    assert "b=[1,0,2]=(01)" in despaced, "README does not define b as [1,0,2] = (0 1)"
+    assert "a=[1,2,0]=(012)" in despaced, f"{_doc_id(path)} does not define a as [1,2,0] = (0 1 2)"
+    assert "b=[1,0,2]=(01)" in despaced, f"{_doc_id(path)} does not define b as [1,0,2] = (0 1)"
 
 
 # ---------------------------------------------------------------------------
@@ -285,30 +381,99 @@ def test_readme_documents_dataset_versioning() -> None:
     assert "generated on demand" in lowered, "README does not describe how v2 is produced"
 
 
-DEFECTIVE_V1_GROUPS = {
-    "psl2_4": "psl2_4 builds a solvable group of order 10",
-    "psl2_8": "psl2_8 builds a solvable group of order 18",
-    "psl2_9": "psl2_9 builds A5",
-    "psl3_4": "psl3_4 builds PSL(2,7)",
+# The values below are what v1 ACTUALLY CONTAINS. They are fixed historical
+# facts about the published data, not properties of the current code, so they
+# are literals on purpose. Do not "correct" them to the registry values now
+# that the generators are fixed: the discrepancy is the whole point.
+V1_ACTUAL = {
+    "psl2_4": (10, "solvablegroup"),
+    "psl2_8": (18, "solvablegroup"),
+    "psl2_9": (60, "A5"),
+    "psl3_4": (168, "PSL(2,7)"),
+}
+V1_INTENDED = {
+    "psl2_4": "PSL(2,4)",
+    "psl2_8": "PSL(2,8)",
+    "psl2_9": "PSL(2,9)",
+    "psl3_4": "PSL(3,4)",
 }
 
+_ERRATUM_HEADING = re.compile(r"(?im)^#{2,4} .*\b(errata|known defect)\b")
 
-def test_readme_documents_the_v1_psl_erratum() -> None:
-    """The single most consequential thing a current v1 user needs to know."""
-    text = README.read_text()
-    lowered = text.lower()
-    assert "known defect in v1" in lowered, "README does not flag the v1 PSL defect"
 
-    for name in DEFECTIVE_V1_GROUPS:
-        rows = [line for line in text.splitlines() if name in line and "|" in line]
-        assert rows, f"README has no erratum row for {name}"
-        row = _despace(_normalize_math(rows[0]))
-        order = REGISTRY[name].order
-        assert str(order) in row, f"erratum row for {name} omits its true order {order}: {row}"
+def _cells(row: str) -> list[str]:
+    return [cell.strip() for cell in row.strip().strip("|").split("|")]
 
-    # Two of the four are solvable groups filed under NC1, which is what makes
-    # any v1 TC0-versus-NC1 comparison unsound.
-    assert "solvable groups filed under nc¹" in lowered or "solvable groups filed under nc1" in (
-        lowered
-    ), "README does not say two of the four are solvable groups labelled NC1"
-    assert str(REGISTRY["psl2_7"].order) in text, "erratum omits the order of PSL(2,7)"
+
+def _erratum_row(text: str, name: str) -> list[str]:
+    rows = [line for line in text.splitlines() if name in line and "|" in line]
+    assert rows, f"no erratum row for {name}"
+    cells = _cells(rows[0])
+    assert len(cells) >= 3, f"erratum row for {name} does not have three columns: {rows[0]}"
+    return cells
+
+
+@pytest.mark.parametrize("path", DOCS, ids=_doc_id)
+def test_documents_the_v1_psl_erratum(path: Path) -> None:
+    """The single most consequential thing a current v1 user needs to know.
+
+    Both columns are checked separately. Asserting only the intended order lets
+    the "as published" column say anything at all, and the two columns share
+    digits (60 is a substring of 360), so each match is anchored on ``order``.
+    """
+    text = path.read_text()
+    lowered = _collapse(text).lower()
+    assert _ERRATUM_HEADING.search(text), f"{_doc_id(path)} has no erratum section"
+
+    for name, (actual_order, actual_name) in V1_ACTUAL.items():
+        _, intended, published = _erratum_row(text, name)[:3]
+        intended_order = REGISTRY[name].order
+        assert intended_order != actual_order, "the erratum no longer describes a discrepancy"
+
+        assert re.search(rf"order\s*{intended_order}\b", intended), (
+            f"{_doc_id(path)}: {name} should-be column omits its true order "
+            f"{intended_order}: {intended!r}"
+        )
+        assert V1_INTENDED[name] in _despace(_plain(intended)), (
+            f"{_doc_id(path)}: {name} should-be column does not name {V1_INTENDED[name]}: "
+            f"{intended!r}"
+        )
+        assert re.search(rf"order\s*{actual_order}\b", published), (
+            f"{_doc_id(path)}: {name} as-published column omits the order it really has "
+            f"({actual_order}): {published!r}"
+        )
+        assert actual_name in _despace(_plain(published)), (
+            f"{_doc_id(path)}: {name} as-published column does not identify it as "
+            f"{actual_name}: {published!r}"
+        )
+
+    assert "solvable groups filed under nc" in lowered, (
+        f"{_doc_id(path)} does not say two of the four are solvable groups labelled NC1"
+    )
+    assert str(REGISTRY["psl2_7"].order) in text, f"{_doc_id(path)} erratum omits PSL(2,7)'s order"
+
+
+def _lists_the_nc1_psl_family(line: str) -> bool:
+    """True for an inventory line enumerating the non-solvable PSL(3, .) groups."""
+    bare = line.replace("\\text{", "").replace("{", "").replace("}", "").replace("$", "")
+    bare = bare.replace(" ", "")
+    return "PSL(3,5)" in bare or "PSL(3,q)" in bare
+
+
+@pytest.mark.parametrize("path", DOCS, ids=_doc_id)
+def test_nc1_psl_inventory_points_at_the_erratum(path: Path) -> None:
+    """A reader browsing the NC1 inventory must be sent to the erratum.
+
+    The inventory is where someone picks groups for a TC0-versus-NC1 run, and
+    four of the ten PSL entries are unusable in v1.
+    """
+    entries = [line for line in path.read_text().splitlines() if _lists_the_nc1_psl_family(line)]
+    assert entries, f"{_doc_id(path)} has no NC1 PSL inventory entry"
+    for line in entries:
+        assert re.search(r"errat|defect", line, re.IGNORECASE), (
+            f"{_doc_id(path)} lists the NC1 PSL groups without pointing at the erratum: {line}"
+        )
+
+    assert "Simple groups (PSL(2,4) ≅ A5)" not in path.read_text(), (
+        f"{_doc_id(path)} still claims PSL(2,4) is A5; as published it is a group of order 10"
+    )

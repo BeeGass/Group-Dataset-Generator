@@ -29,7 +29,7 @@ This project generates datasets for studying the computational boundaries betwee
 **NC¹ (Non-Solvable) - 22 Groups:**
 - **Symmetric Groups**: $S_5$ through $S_9$
 - **Alternating Groups**: $A_5$ through $A_9$
-- **Projective Special Linear**: $\text{PSL}(2,4)$, $\text{PSL}(2,5)$, $\text{PSL}(2,7)$, $\text{PSL}(2,8)$, $\text{PSL}(2,9)$, $\text{PSL}(2,11)$, $\text{PSL}(3,2)$, $\text{PSL}(3,3)$, $\text{PSL}(3,4)$, $\text{PSL}(3,5)$
+- **Projective Special Linear**: $\text{PSL}(2,4)$, $\text{PSL}(2,5)$, $\text{PSL}(2,7)$, $\text{PSL}(2,8)$, $\text{PSL}(2,9)$, $\text{PSL}(2,11)$, $\text{PSL}(3,2)$, $\text{PSL}(3,3)$, $\text{PSL}(3,4)$, $\text{PSL}(3,5)$ — four are defective in the published v1 data, see [Known defect in v1](#known-defect-in-v1-four-psl-groups)
 - **Mathieu Groups**: $M_{11}$, $M_{12}$
 
 All datasets contain variable sequence lengths (uniformly distributed between 3 and 1024 permutations), suitable for studying state-space models and transformer architectures across different context lengths.
@@ -199,7 +199,7 @@ The datasets are organized in three ways on HuggingFace:
 **NC¹ Groups (22 total):**
 - Symmetric (non-solvable): $S_5$, $S_6$, $S_7$, $S_8$, $S_9$
 - Alternating (non-solvable): $A_5$, $A_6$, $A_7$, $A_8$, $A_9$
-- PSL (non-solvable): $\text{PSL}(2,q)$ for $q \in \{4,5,7,8,9,11\}$, $\text{PSL}(3,q)$ for $q \in \{2,3,4,5\}$
+- PSL (non-solvable): $\text{PSL}(2,q)$ for $q \in \{4,5,7,8,9,11\}$, $\text{PSL}(3,q)$ for $q \in \{2,3,4,5\}$ — four are defective in the published v1 data, see [Known defect in v1](#known-defect-in-v1-four-psl-groups)
 - Mathieu: $M_{11}$, $M_{12}$
 
 ## Examples

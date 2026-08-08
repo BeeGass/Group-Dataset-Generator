@@ -703,7 +703,7 @@ print(f"Mean length: {lengths.mean():.1f}, Std: {lengths.std():.1f}")
 |--------------|--------|--------|------------------------|
 | Symmetric | S5, S6, S7, S8, S9 | 120-362,880 | Non-solvable for n ≥ 5 |
 | Alternating | A5, A6, A7, A8, A9 | 60-181,440 | Simple groups for n ≥ 5 |
-| Projective Special Linear | PSL(2,4), PSL(2,5), PSL(2,7), PSL(2,8), PSL(2,9), PSL(2,11), PSL(3,2), PSL(3,3), PSL(3,4), PSL(3,5) | Various | Simple groups (PSL(2,4) ≅ A5) |
+| Projective Special Linear | PSL(2,4), PSL(2,5), PSL(2,7), PSL(2,8), PSL(2,9), PSL(2,11), PSL(3,2), PSL(3,3), PSL(3,4), PSL(3,5) | Various | Simple groups where the config is correct; four are defective as published, see Errata below |
 | Mathieu | M11, M12 | 7,920, 95,040 | Sporadic simple groups |
 
 ## Errata: four PSL configs
