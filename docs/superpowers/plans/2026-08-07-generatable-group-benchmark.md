@@ -4050,7 +4050,18 @@ def test_abelian_control_matches_both_conventions():
 
 # psl2_4, psl2_8, psl2_9 and psl3_4 are deliberately absent: Task 5 corrected
 # their enumeration, so their v1 published targets are void by design.
-@pytest.mark.parametrize("group", ["s5", "a5", "c5", "m11", "f20", "psl2_7"])
+#
+# psl2_2 is here for a specific reason. It is the one set-materialised group
+# whose golden hash cannot detect reordering: with 6 elements of degree 3 the
+# CPython set occupies a 32-slot table with no collisions, so iteration order is
+# hash(tuple) & 31 and is independent of insertion order (measured over 200
+# insertion permutations, all yielding one order). Its hash therefore pins the
+# element set but not its order. Comparing against the published permutation_map
+# is a different mechanism and does pin the order, so this is where psl2_2's
+# n == 1 ordering is actually guarded.
+@pytest.mark.parametrize(
+    "group", ["s5", "a5", "c5", "m11", "f20", "psl2_2", "psl2_7"]
+)
 def test_our_generators_reproduce_the_published_permutation_map(group):
     """Element ordering must be unchanged, or every published target breaks.
 
