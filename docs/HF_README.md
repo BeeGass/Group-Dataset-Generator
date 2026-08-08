@@ -706,9 +706,9 @@ print(f"Mean length: {lengths.mean():.1f}, Std: {lengths.std():.1f}")
 | Projective Special Linear | PSL(2,4), PSL(2,5), PSL(2,7), PSL(2,8), PSL(2,9), PSL(2,11), PSL(3,2), PSL(3,3), PSL(3,4), PSL(3,5) | Various | Simple groups where the config is correct; four are defective as published, see Errata below |
 | Mathieu | M11, M12 | 7,920, 95,040 | Sporadic simple groups |
 
-## Errata: four PSL configs
+## Errata in v1: four PSL configs
 
-The `psl2_4`, `psl2_8`, `psl2_9` and `psl3_4` configs as published do **not** contain the group their name claims. Their generator used elementary matrices with prime-field coefficients, which over F_{p^n} with n > 1 generate only a proper subgroup:
+In v1 (Hub revision `878908af`) the `psl2_4`, `psl2_8`, `psl2_9` and `psl3_4` configs did **not** contain the group their name claims; v2 rebuilds all four correctly. The v1 generator used elementary matrices with prime-field coefficients, which over F_{p^n} with n > 1 generate only a proper subgroup:
 
 | config | should be | as published |
 |---|---|---|
@@ -719,11 +719,11 @@ The `psl2_4`, `psl2_8`, `psl2_9` and `psl3_4` configs as published do **not** co
 
 Two of these are solvable groups filed under NC¹, and `psl2_4` acts on 5 points, so it sits in the degree-5 cohort next to S5 and A5. Any TC⁰-versus-NC¹ comparison computed over the published NC¹ set is contaminated. `psl2_9` and `psl3_4` duplicate `a5` and `psl2_7`.
 
-Configs with prime q were never affected and remain valid. If you have used these four, exclude them; the generator in the source repository builds them correctly now.
+Configs with prime q were never affected and remain valid in both versions. If you have used v1 data for these four, exclude them and re-run on v2, which builds them correctly.
 
-## Errata: three quaternion configs
+## Errata in v1: three quaternion configs
 
-The `q8`, `q16` and `q32` configs as published do **not** contain generalized quaternion groups. The generator dropped the b^2 = a^(2^(k-2)) relation — every a^i b element it built squares to the identity — so the enumerated group satisfies the dihedral presentation instead:
+In v1 (Hub revision `878908af`) the `q8`, `q16` and `q32` configs did **not** contain generalized quaternion groups; v2 rebuilds all three correctly. The v1 generator dropped the b^2 = a^(2^(k-2)) relation — every a^i b element it built squared to the identity — so the enumerated group satisfied the dihedral presentation instead:
 
 | config | should be | as published |
 |---|---|---|
@@ -731,7 +731,7 @@ The `q8`, `q16` and `q32` configs as published do **not** contain generalized qu
 | `q16` | Q16, order 16 — exactly one involution | D8, order 16 — nine involutions, regular representation |
 | `q32` | Q32, order 32 — exactly one involution | D16, order 32 — seventeen involutions, regular representation |
 
-Orders, degrees and targets are internally consistent, and dihedral 2-groups are solvable, so the TC⁰ label still holds. But every "quaternion" conclusion drawn from the published data is really about dihedral groups, and the three configs duplicate `d4`, `d8` and `d16` abstractly (in the regular rather than natural representation). Verify from the data alone: count elements p with p[p] = identity in `q8`'s `permutation_map` — five involutions, where Q8 must have exactly one. The generator in the source repository builds the true quaternion groups now; published targets for these three configs are void by design.
+Orders, degrees and targets were internally consistent, and dihedral 2-groups are solvable, so the TC⁰ label still held. But every "quaternion" conclusion drawn from v1 is really about dihedral groups, and in v1 the three configs duplicated `d4`, `d8` and `d16` abstractly (in the regular rather than natural representation). Verify from the v1 data alone: count elements p with p[p] = identity in `q8`'s v1 `permutation_map` — five involutions, where Q8 must have exactly one. v2 ships the true quaternion groups; v1 targets for these three configs are void by design.
 
 ## Technical Specifications
 

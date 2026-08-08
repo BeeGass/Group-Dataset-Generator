@@ -1809,11 +1809,14 @@ configs:
 
 A comprehensive collection of permutation composition datasets for various mathematical groups, organized by computational complexity classes. This dataset is designed for studying the "Illusion of State" phenomenon in state-space models and transformer architectures.
 
-> **Erratum.** Seven configs do not contain the group their name claims. Four
-> PSL configs — `psl2_4`, `psl2_8`, `psl2_9` and `psl3_4` — hold proper
-> subgroups and must be excluded from any TC⁰-versus-NC¹ comparison. Three
-> quaternion configs — `q8`, `q16`, `q32` — hold dihedral groups (the TC⁰
-> label survives, the family label does not). See the erratum sections below.
+> **Version 2.** This revision regenerates all 94 configs with per-item
+> deterministic sampling and corrects the seven configs whose v1 data held
+> the wrong group: four PSL configs — `psl2_4`, `psl2_8`, `psl2_9`, `psl3_4` —
+> which held proper subgroups, and the three quaternion configs — `q8`, `q16`,
+> `q32` — which held dihedral groups. Every `metadata.json` now carries a
+> `complexity_class` field, metadata is written compactly, and the duplicated
+> `TC0/` and `NC1/` trees are removed. v1 remains available at Hub revision
+> `878908af`; if you are pinned to it, read the errata sections below.
 
 ## Overview
 
@@ -1836,22 +1839,21 @@ The dataset is organized in three complementary ways to support different resear
 ### 1. Flat Organization (data/)
 All 94 individual group datasets are available for direct access in a flat structure, facilitating straightforward loading and comparison across groups.
 
-### 2. TC⁰ Complexity Class (TC0/)
-Contains 72 solvable groups that can theoretically be computed by constant-depth threshold circuits. These groups serve as positive controls where current neural architectures should succeed.
+### 2. TC⁰ Complexity Class
+The 72 solvable groups can theoretically be computed by constant-depth threshold circuits and serve as positive controls where current neural architectures should succeed. Every group's `metadata.json` carries `"complexity_class": "tc0"`.
 
-### 3. NC¹ Complexity Class (NC1/)
-Contains 22 non-solvable groups requiring logarithmic-depth circuits for computation. These groups represent problems that are provably beyond the computational capacity of TC⁰ models.
+### 3. NC¹ Complexity Class
+The 22 non-solvable groups require logarithmic-depth circuits for composition and represent problems provably beyond the computational capacity of TC⁰ models. Their `metadata.json` carries `"complexity_class": "nc1"`.
 
-> **The `TC0/` and `NC1/` trees are slated for removal.** They duplicate
+> **The `TC0/` and `NC1/` trees were removed in v2, as v1's card said they
+> would be (they were slated for removal there).** In v1 they duplicated
 > `data/` exactly — 16.99 GB of byte-identical copies of paths already under
-> `data/` — and are present and usable today, but should not be built on.
-> When they are removed, `load_dataset(..., data_dir="TC0/...")` and
+> `data/`. Since their removal, `load_dataset(..., data_dir="TC0/...")` and
 > `data_dir="NC1/..."` stop working. `load_dataset(name=...)` and
 > `data_dir="data/..."` are unaffected, because the `configs:` block only
 > ever references `data/`. Class membership is enumerated in the Group
-> Inventory tables below, and will additionally be carried as a
-> `complexity_class` field in each `metadata.json` once the dataset is
-> regenerated; this revision does not carry that field yet.
+> Inventory tables below and carried by the `complexity_class` field in each
+> `metadata.json`.
 
 ## Decoding element indices
 
@@ -1883,7 +1885,9 @@ assert np.array_equal(result, perms[int(row["target"])])
 ```
 
 Every group directory has a `metadata.json` carrying `permutation_map`,
-`group_order`, `group_degree`, and the group parameters.
+`group_order`, `group_degree`, the group parameters, and (since v2)
+`solvable`, `complexity_class`, the composition convention in prose, the
+sequence-length bounds, the master `seed`, and the producing `gdg_version`.
 
 ## Usage
 
@@ -1900,10 +1904,15 @@ m11_data = load_dataset("BeeGass/Group-Theory-Collection", name="m11")
 # Alternative: Load from data directories
 s5_data = load_dataset("BeeGass/Group-Theory-Collection", data_dir="data/s5")
 
-# The TC0/ and NC1/ trees below are slated for removal - see the note under
-# "Dataset Structure". name=... and data_dir="data/..." are the durable routes.
-tc0_cyclic = load_dataset("BeeGass/Group-Theory-Collection", data_dir="TC0/c10")
-nc1_symmetric = load_dataset("BeeGass/Group-Theory-Collection", data_dir="NC1/s7")
+# Filter by complexity class through metadata (the TC0/ and NC1/ trees were
+# removed in v2; every group's metadata.json carries "complexity_class"):
+import json
+from huggingface_hub import hf_hub_download
+
+meta = json.load(open(hf_hub_download(
+    "BeeGass/Group-Theory-Collection", "data/c10/metadata.json", repo_type="dataset"
+)))
+assert meta["complexity_class"] == "tc0"
 
 # Access train/test splits
 train_data = s5_data["train"]
@@ -1977,12 +1986,12 @@ print(f"Mean length: {lengths.mean():.1f}, Std: {lengths.std():.1f}")
 | Projective Special Linear | PSL(2,4), PSL(2,5), PSL(2,7), PSL(2,8), PSL(2,9), PSL(2,11), PSL(3,2), PSL(3,3), PSL(3,4), PSL(3,5) | Various | Simple groups (PSL(2,4) ≅ A5) |
 | Mathieu | M11, M12 | 7,920, 95,040 | Sporadic simple groups |
 
-## Erratum: four PSL configs are defective in this revision
+## Erratum: four PSL configs were defective in v1
 
-`psl2_4`, `psl2_8`, `psl2_9` and `psl3_4` do not contain the group their name
-claims. The generator built these groups from elementary matrices with
-prime-field coefficients, which over GF(p^n) with n > 1 generate only a proper
-subgroup.
+In v1 (Hub revision `878908af`), `psl2_4`, `psl2_8`, `psl2_9` and `psl3_4` did
+not contain the group their name claims; v2 rebuilds all four correctly. The
+v1 generator built these groups from elementary matrices with prime-field
+coefficients, which over GF(p^n) with n > 1 generate only a proper subgroup.
 
 | config | should be | actually contains |
 |---|---|---|
@@ -1991,23 +2000,25 @@ subgroup.
 | `psl2_9` | PSL(2,9), order 360 | A5, order 60 |
 | `psl3_4` | PSL(3,4), order 20160 | PSL(2,7), order 168 |
 
-**If you are using this dataset for a TC⁰-versus-NC¹ comparison, exclude these
-four.** Two of them are solvable groups labelled non-solvable, and `psl2_4` acts
-on 5 points, so it falls in the degree-matched cohort against S5 and A5. The
-other two are non-solvable but duplicate `a5` and `psl2_7`, adding no new
-information.
+**If you ran a TC⁰-versus-NC¹ comparison on v1, exclude these four and
+re-run on v2.** Two of them were solvable groups labelled non-solvable, and
+`psl2_4` acts on 5 points, so it falls in the degree-matched cohort against S5
+and A5. The other two were non-solvable but duplicated `a5` and `psl2_7`,
+adding no new information.
 
-The order each config actually contains is readable from its own
+The order each v1 config actually contained is readable from its own v1
 `metadata.json`, which is where the right-hand column above comes from.
 
 All PSL configs with prime q — `psl2_2`, `psl2_3`, `psl2_5`, `psl2_7`,
-`psl2_11`, `psl3_2`, `psl3_3`, `psl3_5` — were never affected and are correct.
+`psl2_11`, `psl3_2`, `psl3_3`, `psl3_5` — were never affected and their
+element indexing is unchanged between v1 and v2.
 
-## Erratum: three quaternion configs are dihedral in this revision
+## Erratum: three quaternion configs were dihedral in v1
 
-`q8`, `q16` and `q32` do not contain generalized quaternion groups. The
+In v1 (Hub revision `878908af`), `q8`, `q16` and `q32` did not contain
+generalized quaternion groups; v2 rebuilds all three correctly. The v1
 generator dropped the b^2 = a^(2^(k-2)) relation — every a^i b element it
-built squares to the identity — so the enumerated group satisfies the
+built squared to the identity — so the enumerated group satisfied the
 dihedral presentation instead:
 
 | config | should be | actually contains |
@@ -2016,16 +2027,19 @@ dihedral presentation instead:
 | `q16` | Q16, order 16 — exactly one involution | D8, order 16 — nine involutions, regular representation |
 | `q32` | Q32, order 32 — exactly one involution | D16, order 32 — seventeen involutions, regular representation |
 
-Orders, degrees and every row's target are internally consistent, and dihedral
-2-groups are solvable, so the TC⁰ placement still holds. But every
-"quaternion" conclusion drawn from this revision is really about dihedral
-groups, and the three configs duplicate `d4`, `d8` and `d16` abstractly (in
-the regular rather than natural representation). You can verify this from the
-data alone: count the elements p of `q8`'s `permutation_map` with p[p] =
-identity — there are five involutions, where Q8 must have exactly one.
+v1's orders, degrees and every row's target were internally consistent, and
+dihedral 2-groups are solvable, so the TC⁰ placement still held. But every
+"quaternion" conclusion drawn from v1 is really about dihedral groups, and in
+v1 the three configs duplicated `d4`, `d8` and `d16` abstractly (in the
+regular rather than natural representation). You can verify this from the v1
+data alone: count the elements p of `q8`'s v1 `permutation_map` with p[p] =
+identity — there are five involutions, where Q8 must have exactly one. A
+generalized quaternion group has exactly one involution, and the v2 tables do.
 
-In total 87 of the 94 configs are correct as labelled: the four PSL configs
-above and the three quaternion configs are not.
+In total 87 of the 94 v1 configs were correct as labelled: the four PSL
+configs above and the three quaternion configs were not. v2 corrects all
+seven, so every v1 target for them is void; the other 87 configs keep their
+v1 element indexing exactly.
 
 ## Isomorphic duplicates
 
@@ -2104,6 +2118,21 @@ This dataset supports various research directions:
 4. **Mathematical Reasoning**: Benchmarking symbolic manipulation capabilities
 5. **Generalization Studies**: Cross-length and cross-group generalization patterns
 6. **Representation Learning**: Understanding how models encode algebraic structures
+
+## Versions
+
+- **v2 (current).** All 94 configs regenerated with per-item deterministic
+  sampling (`gdg export-hf`, master seed 0): every row derives from
+  `(schema, split, group, index, seed)` alone. Corrects the seven defective
+  v1 configs (`psl2_4`, `psl2_8`, `psl2_9`, `psl3_4`, `q8`, `q16`, `q32`);
+  the other 87 configs keep their v1 element indexing exactly, with freshly
+  sampled rows. Adds `complexity_class` and provenance fields to
+  `metadata.json`, writes metadata compactly, and removes the duplicated
+  `TC0/` and `NC1/` trees.
+- **v1 (frozen).** The July 2025 upload, pinned at Hub revision `878908af`.
+  Cite it by that revision; it is not bit-reproducible from source (its
+  generator used a global RNG seed), and its seven defective configs are
+  documented in the errata above.
 
 ## Citation
 

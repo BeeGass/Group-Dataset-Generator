@@ -140,16 +140,19 @@ matching `[2,1,0][0] = 2`. The element listed last, $b$, acted first.
 
 ## Dataset versions
 
-**v1 — frozen as published.** The 94 groups on the Hub, 100 000 train / 20 000
-test rows each. Immutable and citable. It is *not* bit-reproducible from source:
-generation used a global RNG seed, so output depended on which groups were
-generated first in the same process. Cite it by Hub revision, not by rerunning
-the generator.
+**v1 — frozen at Hub revision `878908af`.** The original 94 groups, 100 000
+train / 20 000 test rows each. Immutable and citable by revision. It is *not*
+bit-reproducible from source: generation used a global RNG seed, so output
+depended on which groups were generated first in the same process. Seven of
+its configs hold the wrong group (see the defect sections below).
 
-**v2 — generated on demand.** Everything `gdg generate` and `gdg export-hf`
-produce. Reproducible per item from `(group, length, index, seed)`, independent
-of generation order and of global numpy state. The task-file `schema` field
-versions the format separately from the dataset.
+**v2 — the published dataset.** Regenerated with `gdg export-hf` at master
+seed 0: reproducible per item from `(group, length, index, seed)`, independent
+of generation order and of global numpy state. Fixes all seven defective
+configs, adds `complexity_class` to every `metadata.json`, writes compact
+metadata, and drops the duplicated `TC0/`/`NC1/` trees (filter on
+`complexity_class` instead). The task-file `schema` field versions the format
+separately from the dataset.
 
 Targets are unchanged between v1 and v2 for 87 of the 94 groups; only the
 sampling scheme differs. The seven exceptions — four PSL configs and the three

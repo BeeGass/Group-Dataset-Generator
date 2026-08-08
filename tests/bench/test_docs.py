@@ -434,7 +434,9 @@ def test_readme_documents_dataset_versioning() -> None:
     assert "## dataset versions" in lowered, "README has no dataset-versions section"
     assert "frozen" in lowered, "README does not say v1 is frozen"
     assert "v1" in lowered and "v2" in lowered
-    assert "generated on demand" in lowered, "README does not describe how v2 is produced"
+    assert "878908af" in text, "README does not pin v1's Hub revision"
+    assert "the published dataset" in lowered, "README does not say v2 is what is published"
+    assert "reproducible per item" in lowered, "README does not describe how v2 is produced"
 
 
 # The values below are what v1 ACTUALLY CONTAINS. They are fixed historical
