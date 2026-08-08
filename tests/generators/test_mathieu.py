@@ -213,52 +213,33 @@ class TestMathieuGenerators:
         assert len(m12_perms) == 95040
 
     def test_group_closure(self):
-        """Test that the generated M12 group is closed under its own composition."""
+        """The enumerated M12 is closed under composition, in both orders.
+
+        The previous version of this test compared "two composition
+        conventions" that were the same numpy operation spelled two ways
+        (``perm1[perm2]`` and ``[perm1[perm2[k]] for k]``), then asserted
+        ``errors == 0 or errors2 == 0`` - a disjunction one vacuous half could
+        satisfy. Closure of a finite SET of permutations does not depend on
+        composition convention at all ({a.b} and {b.a} range over the same
+        products), so there is one honest check: every sampled product, in
+        both orders, lands back in the set.
+        """
         import numpy as np
 
+        from gdg.bench.compose import compose_sequence
         from gdg.generators.mathieu import MathieuGroupGenerator
 
-        # Generate M12
         m12_perms = MathieuGroupGenerator(n=12).generate_group()
-        perm_to_idx = {tuple(p): i for i, p in enumerate(m12_perms)}
+        assert len(m12_perms) == 95040
+        members = {tuple(int(x) for x in p) for p in m12_perms}
 
-        print(f"\nGenerated {len(m12_perms)} elements (expected 95040)")
-
-        # Test closure using the expansion's composition convention
-        errors = 0
-        np.random.seed(42)
-        for _ in range(100):
-            i, j = np.random.randint(0, len(m12_perms), size=2)
-            perm1 = m12_perms[i]
-            perm2 = m12_perms[j]
-
-            # Use the same composition as in expansion: result[i] = perm1[perm2[i]]
-            result = np.array([perm1[perm2[k]] for k in range(12)])
-
-            if tuple(result) not in perm_to_idx:
-                errors += 1
-                print(f"ERROR: {i} ∘ {j} not in group (expansion convention)")
-
-        print(f"Expansion convention errors: {errors}/100")
-
-        # Test closure using base generator's convention
-        errors2 = 0
-        for _ in range(100):
-            i, j = np.random.randint(0, len(m12_perms), size=2)
-            perm1 = m12_perms[i]
-            perm2 = m12_perms[j]
-
-            # Use base generator's composition: perm1[perm2]
-            result = perm1[perm2]
-
-            if tuple(result) not in perm_to_idx:
-                errors2 += 1
-
-        print(f"Base generator convention errors: {errors2}/100")
-
-        assert errors == 0 or errors2 == 0, (
-            "Group is not closed under either composition convention!"
-        )
+        rng = np.random.default_rng(42)
+        for _ in range(200):
+            i, j = rng.integers(0, len(m12_perms), size=2)
+            left = compose_sequence([m12_perms[i], m12_perms[j]], 12)
+            right = compose_sequence([m12_perms[j], m12_perms[i]], 12)
+            assert tuple(int(x) for x in left) in members
+            assert tuple(int(x) for x in right) in members
 
     def test_composition_consistency(self):
         """Test that the enumerated group is closed under the package convention."""
