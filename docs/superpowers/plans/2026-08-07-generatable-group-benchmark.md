@@ -4879,10 +4879,36 @@ the mapping was missing and drop every non-abelian group."
 
 **Files:** none
 
-- [ ] **Step 1: Run the offline suite**
+- [ ] **Step 1: Make the network marker honest, then run a genuine offline suite**
 
-Run: `lease run --cpus 8 --mem 16G --time 1h -- .venv/bin/python -m pytest tests/ -v -m "not network and not slow"`
-Expected: PASS, zero collection errors.
+The selector that excludes network tests is **not** an offline run and never has
+been. Measured: it retains **451 of 461** Hub-downloading tests, and
+`tests/generators/test_klein.py::test_klein_abelian_property` fails offline with
+`ConnectionError: Couldn't reach 'BeeGass/Group-Theory-Collection'`. That is why
+the supposedly-offline suite takes eight minutes. The unmarked files are
+`tests/test_data_correctness.py`, `tests/test_hf_streaming.py`,
+`tests/bench/test_handover.py`, and every file under `tests/generators/`.
+
+Fix it before relying on it. Add to each unmarked file that downloads from the
+Hub, placed after the imports:
+
+```python
+pytestmark = pytest.mark.network
+```
+
+Where a file already sets `pytestmark`, extend it to a list rather than replacing
+it. Do not add the marker to files that genuinely run offline - check by running
+each file with `HF_HUB_OFFLINE=1` rather than assuming.
+
+Then verify the gate actually gates, with the Hub unreachable:
+
+Run: `HF_HUB_OFFLINE=1 .venv/bin/python -m pytest tests/ -q -k "not slow"` using
+the marker expression that excludes both network and slow tests.
+Expected: PASS, with no `ConnectionError` anywhere, and a runtime measured in
+seconds rather than minutes.
+
+Record in your report the before and after counts of tests selected by the
+not-network expression, so the change is auditable.
 
 - [ ] **Step 2: Run the network and slow suites**
 
