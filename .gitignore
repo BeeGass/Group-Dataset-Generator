@@ -74,4 +74,5 @@ htmlcov/
 
 # UV
 .uv/
-uv.lock
+# uv.lock is committed on purpose: CI syncs with `uv sync --locked`, so the
+# lockfile is what makes a run reproducible. Ignoring it made that flag fail.
