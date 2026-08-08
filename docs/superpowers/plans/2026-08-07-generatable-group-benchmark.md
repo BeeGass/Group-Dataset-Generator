@@ -4425,7 +4425,17 @@ Run `.venv/bin/python -m pytest tests/ --collect-only -q` and fix any collection
 
 Expect none. Task 2 already converted every generator and repaired `tests/generators/*`, and deleting `generate_all.py` removes a module nothing imports. This step exists to confirm that, not to do work. If a collection error does appear, fix it and note in your report which removal caused it.
 
-- [ ] **Step 5: Remove the stale packaging exclusion**
+- [ ] **Step 5: Clear the residual ruff debt in the files this task owns**
+
+At the start of this plan the tree carried 64 ruff errors, all confined to four files: `gdg/generate_all.py` (13, deleted in Step 1), `tests/test_base_individual.py` (23), `tests/test_data_correctness.py` (25), and `tests/test_hf_streaming.py` (3). Steps 1-3 remove or rewrite the first three. Finish the job so Task 19's lint gate can pass:
+
+Run: `.venv/bin/python -m ruff check gdg tests scripts`
+Expected: clean. Fix whatever remains in `tests/test_hf_streaming.py` — the issues are legacy style (`typing.List`, unsorted imports, bare `except`), not logic. Do not change what any test asserts.
+
+Run: `.venv/bin/python -m ruff format --check gdg tests scripts`
+Expected: clean.
+
+- [ ] **Step 6: Remove the stale packaging exclusion**
 
 In `pyproject.toml`, delete this block — those directories have not existed for several commits:
 
@@ -4434,7 +4444,7 @@ In `pyproject.toml`, delete this block — those directories have not existed fo
 exclude = ["a5_data", "s3_data", "s4_data", "s5_data"]
 ```
 
-- [ ] **Step 6: Run the full suite**
+- [ ] **Step 7: Run the full suite**
 
 Run: `lease run --cpus 8 --mem 16G --time 1h -- .venv/bin/python -m pytest tests/ -v -m "not network"`
 Expected: PASS with no collection errors.
@@ -4442,7 +4452,7 @@ Expected: PASS with no collection errors.
 Then: `.venv/bin/python -m mypy gdg/bench gdg/cli.py && .venv/bin/python -m ruff check gdg tests && .venv/bin/python -m ruff format --check gdg tests`
 Expected: clean.
 
-- [ ] **Step 7: Commit**
+- [ ] **Step 8: Commit**
 
 ```bash
 git add -A
@@ -4832,6 +4842,8 @@ Expected: PASS. Confirm `test_published_targets_match_our_convention` reports 30
 
 Run: `.venv/bin/python -m mypy gdg/bench gdg/cli.py && .venv/bin/python -m ruff check gdg tests scripts && .venv/bin/python -m ruff format --check gdg tests scripts`
 Expected: clean.
+
+Task 17 is what makes this achievable: at the start of this plan the tree carried 64 ruff errors across four legacy files, and Task 17 deletes or rewrites all four. If errors remain here, name the files and counts in your report rather than reaching for `--fix` on code this plan did not otherwise touch.
 
 Then run `ty`, which is the only checker covering `gdg/generators/` and `tests/` (see Global Constraints on the coverage split):
 
