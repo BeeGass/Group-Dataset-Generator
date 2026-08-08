@@ -3146,8 +3146,16 @@ the previous scheme was not."
 - Test: `tests/bench/test_verify.py`
 
 **Interfaces:**
-- Consumes: `read_tasks` (Task 6), `compose_sequence` (Task 1), `build_elements`/`table_sha256` (Task 4)
+- Consumes: `read_tasks` (Task 7), `compose_sequence` (Task 1), `build_elements`/`table_sha256` (Task 4)
 - Produces: `VerifyReport(checked, passed, failed, failures)`; `verify_file(path) -> VerifyReport`; `verify_against_registry(path) -> VerifyReport`
+
+**Two consistency checks this task owns, handed forward from Task 7.** `gdg/bench/task.py` deliberately validates only *shape* — it converts JSON syntax and type confusion into `TaskFileError`, and stops there. Nothing currently validates that a task file's contents make sense together, and Task 7's review flagged that `verify` is the natural owner. Both belong in `verify_file`, reported as failures rather than raised:
+
+1. **Manifest-versus-records consistency.** `n` and `lengths` in the manifest must describe the records actually present: every record's `length` must appear in `manifest.lengths`, `len(record.input)` must equal `record.length`, and each declared length must have exactly `n` records. Task 7's own fixtures violate this — `_manifest()` declares `n=1, lengths=(3,)` while `_distinct_tasks()` writes four records of lengths 3, 2, 4, 2 — so **fix those fixtures in `tests/bench/test_task.py` as part of this task**. They are example files a reader may copy.
+
+2. **Semantic field validation.** `order` and `degree` must be positive integers; every value in `elements` must be a permutation of exactly `range(degree)` — right length, no repeats, no out-of-range points; and every index in any `input` or `target` must be present in `elements`. Today these surface only when they happen to break composition, which means a malformed file can report "passed" for tasks it never really checked.
+
+Add a test for each, and confirm by mutation that a file violating one is reported as failed rather than silently passing.
 
 - [ ] **Step 1: Write the failing test**
 
