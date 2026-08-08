@@ -1,6 +1,7 @@
 """Tests for deterministic per-item RNG derivation."""
 
 import numpy as np
+import pytest
 
 from gdg.bench import TASK_SCHEMA
 from gdg.bench.sampling import item_rng, item_seed
@@ -92,3 +93,13 @@ def test_item_rng_first_draws_match_pinned_values():
     """Pin seed -> PCG64 -> integers end to end, the path generate.py uses."""
     draws = item_rng(TASK_SCHEMA, "s5", 16, 3, 0).integers(0, 120, size=8, dtype="int64")
     assert draws.tolist() == [11, 102, 98, 62, 85, 101, 5, 118]
+
+
+def test_a_group_name_containing_the_delimiter_is_rejected():
+    """The docstring's collision argument depends on this invariant.
+
+    All 94 registry names are clean; this guards caller-supplied names, where
+    ("a|b", ...) and ("a", ...) could otherwise collide with crafted fields.
+    """
+    with pytest.raises(ValueError, match="delimiter"):
+        item_seed(TASK_SCHEMA, "s|5", 16, 0, 0)

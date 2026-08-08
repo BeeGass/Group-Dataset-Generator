@@ -31,7 +31,15 @@ def item_seed(schema: str, group: str, length: int, index: int, seed: int) -> in
 
     Returns:
         A 64-bit unsigned integer.
+
+    Raises:
+        ValueError: If ``group`` contains the ``|`` delimiter. The schema may
+            legitimately carry it (the export path derives per-split schemas
+            that do), and the numeric fields cannot, so the group name is the
+            one component whose freedom would let two different keys collide.
     """
+    if "|" in group:
+        raise ValueError(f"group name {group!r} contains the reserved delimiter '|'")
     key = f"{schema}|{group}|{length}|{index}|{seed}".encode()
     return int.from_bytes(hashlib.blake2b(key, digest_size=8).digest(), "big")
 
