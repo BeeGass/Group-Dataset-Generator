@@ -4910,12 +4910,43 @@ seconds rather than minutes.
 Record in your report the before and after counts of tests selected by the
 not-network expression, so the change is auditable.
 
-- [ ] **Step 2: Run the network and slow suites**
+- [ ] **Step 2: Fix the version skew that corrupts every manifest**
+
+`pyproject.toml` declares `version = "0.1.0"` while `gdg/__init__.py` declares
+`__version__ = "0.2.0"`. `gdg/bench/generate.py`'s `_version()` reads distribution
+metadata, so **every task file ever generated records `"gdg_version": "0.1.0"`** —
+the wrong version, silently, in the provenance field whose entire purpose is
+telling a consumer which package produced the file.
+
+Set `version = "0.2.0"` in `pyproject.toml` so the two agree, run `uv sync`, then
+confirm a freshly generated manifest records `0.2.0`:
+
+```bash
+.venv/bin/gdg generate --group s5 --lengths 4 --n 2 --seed 0 --out /tmp/v.jsonl
+head -c 400 /tmp/v.jsonl
+```
+
+Add a test asserting `gdg.__version__` equals the installed distribution version,
+so the two cannot drift apart again. That test is the point of this step — the
+bump alone fixes today's value while leaving the next skew undetectable.
+
+- [ ] **Step 3: Close the structure-tree hole in both directions**
+
+`tests/bench/test_docs.py` checks that every path *listed* in a project-structure
+tree exists on disk. It does not check the reverse, so a module missing from a
+tree is invisible. Measured today: `README.md`'s tree omits `gdg/cli.py`, and
+**both** trees omit `gdg/bench/generate.py` and `gdg/bench/verify.py`.
+
+Add the missing entries to both trees, then add the reverse assertion: every
+`gdg/**/*.py` module that is not `__init__.py` or private must appear in each
+tree. Confirm by mutation that deleting a line from a tree now fails.
+
+- [ ] **Step 4: Run the network and slow suites**
 
 Run: `lease run --cpus 8 --mem 32G --time 2h -- .venv/bin/python -m pytest tests/ -v -m "network or slow"`
 Expected: PASS. Confirm `test_published_targets_match_our_convention` reports 300/300 for `s5`, `a5` and `m11`.
 
-- [ ] **Step 3: Typecheck and lint**
+- [ ] **Step 5: Typecheck and lint**
 
 Run: `.venv/bin/python -m mypy gdg/bench gdg/cli.py && .venv/bin/python -m ruff check gdg tests scripts && .venv/bin/python -m ruff format --check gdg tests scripts`
 Expected: clean.
@@ -4946,7 +4977,7 @@ And run the doctests, which the default `addopts` does not collect:
 Run: `.venv/bin/python -m pytest --doctest-modules gdg/bench -q`
 Expected: PASS. `gdg/bench/compose.py` carries the worked example as a doctest; this is the only run that exercises it.
 
-- [ ] **Step 4: End-to-end smoke test**
+- [ ] **Step 6: End-to-end smoke test**
 
 ```bash
 .venv/bin/gdg groups --class nc1
@@ -4958,7 +4989,7 @@ Expected: PASS. `gdg/bench/compose.py` carries the worked example as a doctest; 
 ```
 Expected: the cohort selector produces one file per degree-5 group; both verifications report zero failures.
 
-- [ ] **Step 5: Confirm determinism across processes**
+- [ ] **Step 7: Confirm determinism across processes**
 
 ```bash
 .venv/bin/gdg generate --group s5 --lengths 4,8 --n 50 --seed 11 --out /tmp/a.jsonl
@@ -4967,7 +4998,7 @@ diff /tmp/a.jsonl /tmp/b.jsonl && echo "IDENTICAL"
 ```
 Expected: `IDENTICAL`. This is the property the old pipeline lacked.
 
-- [ ] **Step 6: Commit any formatting fixes and open the PR**
+- [ ] **Step 8: Commit any formatting fixes and open the PR**
 
 ```bash
 git add -A && git commit -m "style: apply formatting and lint fixes" || echo "nothing to commit"
