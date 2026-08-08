@@ -9,6 +9,7 @@ random state, which is what the scheme it replaces did.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Sequence
 from importlib.metadata import PackageNotFoundError, version
 
@@ -53,6 +54,7 @@ def generate_tasks(
     Args:
         spec: The group to generate for.
         lengths: Sequence lengths to sweep, one cell of ``n`` tasks per length.
+            Each length may appear at most once; an empty sweep is allowed.
         n: Tasks per cell.
         seed: Master seed. Combined with the group, length and index to seed
             each task independently.
@@ -63,12 +65,28 @@ def generate_tasks(
         index within the length.
 
     Raises:
+        ValueError: If ``lengths`` repeats a length. A task id is
+            ``{group}/len{length}/{position}``, so a length asked for twice
+            yields two records under one id, and a file whose ids collide cannot
+            be scored per task. Rejecting rather than silently de-duplicating
+            keeps the caller's request and the output in step: they asked for
+            something incoherent, and quietly generating half of it would hide
+            that.
         RendererError: If ``renderer_name`` is not registered.
         UnknownGroupError: If the group's family has no registered generator.
         GroupNotClosedError: If a composition escapes the element set.
     """
-    # Resolved first: an unknown renderer is a caller error, and finding out
-    # about it after enumerating a group of 362880 elements helps nobody.
+    # Cheapest caller error first, then the renderer: both are wrong before any
+    # work happens, and finding out after enumerating a group of 362880 elements
+    # helps nobody.
+    repeated = [length for length, count in Counter(lengths).items() if count > 1]
+    if repeated:
+        raise ValueError(
+            f"lengths {list(lengths)} repeats {repeated}; each length may appear at most "
+            f"once, because task ids are derived from (group, length, position) and would "
+            f"collide"
+        )
+
     renderer = get_renderer(renderer_name)
     elements = build_elements(spec)
     index_of = element_index_map(elements)

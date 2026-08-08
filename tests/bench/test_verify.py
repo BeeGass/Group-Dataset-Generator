@@ -9,6 +9,7 @@ could not really check is worse than no verifier at all.
 """
 
 import json
+from dataclasses import replace
 
 import pytest
 
@@ -178,18 +179,28 @@ def test_files_verify_across_families(tmp_path, group):
 def test_a_repeated_length_still_verifies(tmp_path):
     """lengths=(4, 4) declares length 4 twice, so 2 * n records are expected.
 
-    Counting expected records per *distinct* declared length would reject a file
-    generate_tasks itself produced, which would mean the shipped verifier
-    rejects the shipped generator. Such a file also carries duplicate task ids -
-    a generate_tasks defect reported separately - which the verifier
-    deliberately does not police, ids being labels rather than content.
+    generate_tasks now refuses to produce such a file - the task ids would
+    collide - so the fixture is assembled by hand, standing in for a file
+    written by an earlier version of this package or by another producer.
+    Verification reads files it did not write, and counting expected records per
+    *distinct* declared length would reject this one on a technicality rather
+    than on its contents. The duplicated ids are left duplicated on purpose: the
+    verifier deliberately does not police ids, which are labels rather than
+    content, and this test must not accidentally start asserting that it does.
     """
     path = tmp_path / "repeat.jsonl"
-    manifest, tasks = generate_tasks(registry.get("s5"), (4, 4), 3, 0)
-    write_tasks(path, manifest, tasks)
+    manifest, tasks = generate_tasks(registry.get("s5"), (4,), 3, 0)
+    doubled = replace(manifest, lengths=(4, 4))
+    write_tasks(path, doubled, [*tasks, *tasks])
     report = verify_file(path)
     assert report.checked == 6
     assert report.ok is True
+
+
+def test_generate_tasks_refuses_a_repeated_length():
+    """The file above is unreachable through the generator, and must stay so."""
+    with pytest.raises(ValueError, match="repeats"):
+        generate_tasks(registry.get("s5"), (4, 4), 3, 0)
 
 
 def test_an_empty_sweep_has_no_failures_but_is_not_ok(tmp_path):

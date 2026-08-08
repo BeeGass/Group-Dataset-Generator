@@ -307,10 +307,14 @@ def _check_task(task: Task, manifest: Manifest, elements_usable: bool) -> list[s
 def _check_record_counts(manifest: Manifest, seen: Sequence[object]) -> list[str]:
     """Check that each declared length is backed by exactly ``n`` records.
 
-    ``generate_tasks`` emits ``n`` records for each entry of ``lengths``, so a
-    length declared twice calls for ``2 * n`` records. Counting by multiplicity
-    rather than by distinct value keeps every file the generator can produce
-    verifiable, including the degenerate ``lengths=(4, 4)``.
+    ``n`` records are expected for each entry of ``lengths``, so a length
+    declared twice calls for ``2 * n`` records. :func:`generate_tasks` no longer
+    emits such a file - it rejects a repeated length outright, because the task
+    ids would collide - but counting by multiplicity rather than by distinct
+    value is still the right rule here: verification reads files it did not
+    write, including ones from earlier versions of this package and from other
+    producers, and a rule that only fits the current generator would reject them
+    on a technicality rather than on their contents.
 
     Zero declared lengths is vacuously satisfied: an empty sweep is a readable
     file, and :attr:`VerifyReport.ok` already refuses to call it verified.

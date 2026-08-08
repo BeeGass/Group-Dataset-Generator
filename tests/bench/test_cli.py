@@ -16,10 +16,11 @@ an independent source of truth rather than against the CLI's own output:
 3. **Exit codes.** 0 success, 1 verification failure, 2 usage or domain error.
    Each non-zero code is provoked by a distinct, real fault.
 
-``--lengths`` de-duplication is tested here rather than in
-:mod:`gdg.bench.generate`, because that is where it lives: ``generate_tasks``
-iterates the lengths it is handed and will happily emit two tasks with the same
-id for ``lengths=(4, 4)``. The CLI is what refuses to ask it to.
+``--lengths`` de-duplication is tested here because the CLI is where it happens.
+``generate_tasks`` *rejects* a repeated length outright - two records would
+share one id - so the CLI's job is to normalise a user's ``4,4`` into a coherent
+request rather than to forward an incoherent one and surface the error. The
+rejection itself is tested in :mod:`tests.bench.test_generate`.
 """
 
 from __future__ import annotations
@@ -290,9 +291,10 @@ def test_generate_is_reproducible_across_invocations(tmp_path: Path) -> None:
 def test_generate_deduplicates_repeated_lengths(tmp_path: Path) -> None:
     """A length asked for twice is generated once.
 
-    ``generate_tasks`` derives a task id from ``(group, length, position)``, so
-    it would emit ``s5/len4/0000`` twice for ``lengths=(4, 4)``. Ids have to be
-    unique for a file to be scoreable per-task, so the CLI collapses repeats.
+    ``generate_tasks`` derives a task id from ``(group, length, position)`` and
+    rejects a repeated length for that reason, so without this normalisation
+    ``--lengths 4,4`` would be a usage error rather than the obvious request it
+    reads as.
     """
     repeated, once = tmp_path / "repeated.jsonl", tmp_path / "once.jsonl"
     assert _generate(repeated, "--lengths", "4,4,8,4") == 0

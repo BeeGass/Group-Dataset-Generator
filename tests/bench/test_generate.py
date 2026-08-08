@@ -447,6 +447,43 @@ def test_unknown_renderer_raises() -> None:
         generate_tasks(registry.get("s5"), lengths=(4,), n=5, seed=0, renderer_name="no-such")
 
 
+@pytest.mark.parametrize("lengths", [(4, 4), (4, 8, 4), (2, 2, 2), (8, 4, 8, 4)])
+def test_a_repeated_length_is_rejected(lengths: tuple[int, ...]) -> None:
+    """A repeated length would make two records share one id.
+
+    Ids are ``{group}/len{length}/{position}``, so a second pass over length 4
+    re-emits ``s5/len4/0000``. Silently de-duplicating would answer a different
+    question than the caller asked; raising says so.
+    """
+    with pytest.raises(ValueError, match="repeats") as excinfo:
+        generate_tasks(registry.get("s5"), lengths=lengths, n=3, seed=0)
+    assert "4" in str(excinfo.value) or "2" in str(excinfo.value)
+
+
+def test_the_rejection_happens_before_any_work(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The check must precede group construction, not follow it.
+
+    S9 has 362880 elements. A caller error found after enumerating them is a
+    caller error found too late, so this replaces ``build_elements`` with a
+    tripwire and requires it never to fire.
+    """
+
+    def _tripwire(_spec: object) -> list[object]:
+        raise AssertionError("build_elements was reached despite a repeated length")
+
+    monkeypatch.setattr("gdg.bench.generate.build_elements", _tripwire)
+    with pytest.raises(ValueError, match="repeats"):
+        generate_tasks(registry.get("s9"), lengths=(4, 4), n=1, seed=0)
+
+
+def test_distinct_lengths_and_empty_sweeps_are_still_accepted() -> None:
+    """The guard must reject only genuine repeats."""
+    manifest, tasks = generate_tasks(registry.get("s5"), lengths=(4, 8, 16), n=2, seed=0)
+    assert manifest.lengths == (4, 8, 16)
+    assert len({task.id for task in tasks}) == len(tasks) == 6
+    assert generate_tasks(registry.get("s5"), lengths=(), n=2, seed=0)[1] == []
+
+
 def test_a_composition_outside_the_element_set_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
     """A product that escapes the table is a defect, not a missing dict key.
 
