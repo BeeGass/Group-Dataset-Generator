@@ -131,7 +131,7 @@ class Polynomial:
         return num
 
     def __eq__(self, other):
-        return self.coeffs == other.coeffs and self.p == self.p
+        return self.coeffs == other.coeffs and self.p == other.p
 
     def evaluate(self, x):
         res = 0
@@ -140,12 +140,43 @@ class Polynomial:
         return res
 
 
+def is_irreducible(poly: Polynomial, p: int) -> bool:
+    """Decide irreducibility over F_p by trial division.
+
+    A polynomial of degree n is reducible iff it has a monic divisor of degree
+    between 1 and n // 2, so dividing by every such candidate decides the
+    question exactly. This replaces a root test: having no roots in F_p rules
+    out only degree-1 factors, which is sufficient for degree 2 and 3 but
+    wrong from degree 4 up - x^4 + 1 has no roots in F_3 yet factors into two
+    quadratics, and the old root-test fallback would have built F_81 on it,
+    silently producing a non-field and wrong groups, the same failure class as
+    the prime-power PSL defect.
+
+    Args:
+        poly: Monic polynomial to test.
+        p: The prime modulus.
+
+    Returns:
+        ``True`` if ``poly`` has no non-trivial monic divisor.
+    """
+    n = poly.degree()
+    if n <= 0:
+        return False
+    for degree in range(1, n // 2 + 1):
+        for coeffs_tuple in itertools.product(range(p), repeat=degree):
+            divisor = Polynomial(list(coeffs_tuple) + [1], p)
+            remainder = poly % divisor
+            if not any(remainder.coeffs):
+                return False
+    return True
+
+
 def find_irreducible_poly(p, n):
     if n == 1:
         return Polynomial([0, 1], p)
     for coeffs_tuple in itertools.product(range(p), repeat=n):
         poly = Polynomial(list(coeffs_tuple) + [1], p)
-        if not any(poly.evaluate(i) == 0 for i in range(p)):
+        if is_irreducible(poly, p):
             return poly
     raise ValueError(f"Could not find an irreducible polynomial for F_{p}^{n}")
 
