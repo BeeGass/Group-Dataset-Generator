@@ -245,7 +245,7 @@
   },
   "psl2_4": {
     "degree": 5,
-    "order": 10
+    "order": 60
   },
   "psl2_5": {
     "degree": 6,
@@ -257,11 +257,11 @@
   },
   "psl2_8": {
     "degree": 9,
-    "order": 18
+    "order": 504
   },
   "psl2_9": {
     "degree": 10,
-    "order": 60
+    "order": 360
   },
   "psl3_2": {
     "degree": 8,
@@ -273,7 +273,7 @@
   },
   "psl3_4": {
     "degree": 21,
-    "order": 168
+    "order": 20160
   },
   "psl3_5": {
     "degree": 31,
