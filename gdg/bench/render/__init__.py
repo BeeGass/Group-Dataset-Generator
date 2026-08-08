@@ -115,4 +115,4 @@ def available_renderers() -> list[str]:
 
 def _load_builtin_renderers() -> None:
     """Import the built-in renderer modules so they self-register."""
-    from gdg.bench.render import index  # noqa: F401
+    from gdg.bench.render import cycle, index  # noqa: F401
