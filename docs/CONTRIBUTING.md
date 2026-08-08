@@ -161,28 +161,40 @@ example is recomputed, the complexity-class counts are compared against the
 registry, and every path in a project-structure tree must exist. If you change
 behaviour these documents describe, update them in the same commit.
 
-### Pull Request Process
+## Branching model
 
-1. Create a feature branch:
+`main` is the released state and is protected: it accepts nothing but a pull
+request from `dev`, and `.github/workflows/branch-policy.yml` fails any pull
+request into `main` that comes from anywhere else. `dev` is where work
+integrates.
+
+1. Branch from `dev`, never from `main`:
    ```bash
-   git checkout -b feature/my-new-feature
+   git switch dev
+   git pull
+   git switch -c feature/my-new-feature
    ```
 
-2. Make your changes and commit:
+2. Make your changes and commit. Commit messages are conventional
+   (`feat:`, `fix:`, `docs:`, `test:`, `ci:`, `chore:`) with no emoji:
    ```bash
    git add .
    git commit -m "feat: add my new feature"
    ```
 
-3. Push to your fork:
+3. Push and open a pull request **into `dev`** (from your fork if you do not
+   have write access):
    ```bash
-   git push origin feature/my-new-feature
+   git push -u origin feature/my-new-feature
    ```
 
-4. Create a Pull Request with:
-   - Clear description of changes
-   - Any relevant issue numbers
-   - Test results
+   Include a clear description, any issue numbers, and the output of the checks
+   you ran. CI runs lint, both type-checkers and the offline test suite on
+   Python 3.11, 3.12 and 3.14; all of it must pass.
+
+4. Releasing is a separate step: open a `dev` -> `main` pull request and merge
+   it with a merge commit. Do not squash - `dev` is long-lived, and squashing
+   rewrites the history the two branches share.
 
 ## Adding New Group Families
 
