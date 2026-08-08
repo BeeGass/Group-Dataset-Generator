@@ -11,8 +11,11 @@ from pathlib import Path
 _SPEC = importlib.util.spec_from_file_location(
     "benchmark_llm", Path(__file__).resolve().parents[2] / "scripts" / "benchmark_llm.py"
 )
+# spec_from_file_location returns None for a path it cannot load, so the
+# assertion has to come before the spec is used, not after: a missing script
+# would otherwise surface as an AttributeError on None during collection.
+assert _SPEC is not None and _SPEC.loader is not None
 _MODULE = importlib.util.module_from_spec(_SPEC)
-assert _SPEC.loader is not None
 _SPEC.loader.exec_module(_MODULE)
 extract_answer_span = _MODULE.extract_answer_span
 
