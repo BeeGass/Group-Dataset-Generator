@@ -1,4 +1,10 @@
 #!/bin/bash
+#
+# LEGACY SCRIPT - predates the v2 pipeline. The group lists below were stale
+# for over a year (NC1 omitted psl2_4, psl3_4, psl3_5) and are corrected as of
+# 2026-08, but the canonical class split lives in gdg/bench/registry.py
+# (`gdg groups --class tc0|nc1`). Do not drive a v2 upload from this script
+# without re-deriving the lists from the registry.
 # Optimized upload script using upload-large-folder for better performance
 # Usage: ./upload_datasets_optimized.sh [--overwrite] [pattern1] [pattern2] ...
 

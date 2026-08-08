@@ -1,4 +1,10 @@
 #!/bin/bash
+#
+# LEGACY SCRIPT - predates the v2 pipeline. The group lists below were stale
+# for over a year (NC1 omitted psl2_4, psl3_4, psl3_5) and are corrected as of
+# 2026-08, but the canonical class split lives in gdg/bench/registry.py
+# (`gdg groups --class tc0|nc1`). Do not drive a v2 upload from this script
+# without re-deriving the lists from the registry.
 # Upload individual datasets to HuggingFace
 # Usage: ./upload_datasets.sh [--overwrite] [pattern1] [pattern2] ...
 # Examples:
@@ -47,8 +53,8 @@ NC1_GROUPS=(
     # Non-solvable alternating
     a5 a6 a7 a8 a9
     # Non-solvable PSL
-    psl2_5 psl2_7 psl2_8 psl2_9 psl2_11
-    psl3_2 psl3_3
+    psl2_4 psl2_5 psl2_7 psl2_8 psl2_9 psl2_11
+    psl3_2 psl3_3 psl3_4 psl3_5
     # Mathieu groups
     m11 m12
 )
